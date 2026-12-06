@@ -11,3 +11,6 @@ preview/
 data/panel.bin
 data/*.npz
 coverage/
+
+__pycache__/
+*.pyc
