@@ -1,0 +1,91 @@
+{
+ "builtAt": "2026-12-06 20:35:58",
+ "format": {
+  "magic": "FLPQ",
+  "version": 1,
+  "fields": [
+   "ret",
+   "turnover",
+   "amount",
+   "mv",
+   "volume",
+   "flags"
+  ]
+ },
+ "source": {
+  "dataset": "CSMAR TRD_Dalyr",
+  "dir": "csmar_csv",
+  "files": {
+   "TRD_Dalyr(2020.1.1-2020.12.31).csv": 972100,
+   "TRD_Dalyr.csv": 1000000,
+   "TRD_Dalyr1.csv": 1000000,
+   "TRD_Dalyr2.csv": 1000000,
+   "TRD_Dalyr3.csv": 1000000,
+   "TRD_Dalyr4.csv": 1000000,
+   "TRD_Dalyr5.csv": 1000000,
+   "TRD_Dalyr6.csv": 213656
+  },
+  "rows": 7185756,
+  "rowsAfterFilter": 6841866,
+  "stocks": 5388
+ },
+ "filters": {
+  "boards": [
+   "1 沪主板",
+   "4 深主板",
+   "16 创业板",
+   "32 科创板"
+  ],
+  "excluded": [
+   "B 股 (2/8)",
+   "北交所 (64)"
+  ],
+  "backtestStart": "2021-07-01"
+ },
+ "selection": {
+  "date": 20210630,
+  "top": 300,
+  "random": 100,
+  "seed": 20211206
+ },
+ "panel": {
+  "stocks": 400,
+  "days": 1455,
+  "cells": 582000,
+  "present": 571334,
+  "subsetRows": 571334,
+  "coverage": 0.9817,
+  "perYear": {
+   "2020": {
+    "days": 243,
+    "coverage": 0.9215
+   },
+   "2021": {
+    "days": 243,
+    "coverage": 0.9868
+   },
+   "2022": {
+    "days": 242,
+    "coverage": 0.9969
+   },
+   "2023": {
+    "days": 242,
+    "coverage": 0.9971
+   },
+   "2024": {
+    "days": 242,
+    "coverage": 0.9965
+   },
+   "2025": {
+    "days": 243,
+    "coverage": 0.9915
+   }
+  },
+  "dateFrom": 20200102,
+  "dateTo": 20251231,
+  "rawBytes": 6409432,
+  "gzBytes": 4143512,
+  "rawSha256": "a41934d98085edb7d6c24ed27681235a5fcdd89b6b26d1c154108fd234b08c34",
+  "gzSha256": "fc5ff52524498f3cbd53b9c7fef56490b3c05d31aab4d313ddc14a8084e028f9"
+ }
+}

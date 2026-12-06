@@ -1,0 +1,170 @@
+{
+ "source": {
+  "file": "公开金融因子与策略库.html",
+  "sha256": "2b6f351dcfb832df1e103a928f9ad3276b0b47dbbe7cae56094739ba13914eca",
+  "bytes": 371492,
+  "importedAt": "2026-12-06 12:36:54"
+ },
+ "counts": {
+  "factors": 181,
+  "strategies": 96,
+  "factorCats": 11,
+  "strategyCats": 10,
+  "sources": 32,
+  "refs": 51
+ },
+ "implementation": {
+  "factors": {
+   "executable": 57,
+   "knowledge": 121,
+   "derived": 3
+  },
+  "strategies": {
+   "knowledge": 80,
+   "executable": 13,
+   "derived": 3
+  }
+ },
+ "categories": {
+  "factors": [
+   {
+    "name": "规模与价值",
+    "color": "#1d4ed8",
+    "bg": "#dbeafe",
+    "count": 17
+   },
+   {
+    "name": "动量与反转",
+    "color": "#047857",
+    "bg": "#d1fae5",
+    "count": 19
+   },
+   {
+    "name": "质量与盈利",
+    "color": "#b45309",
+    "bg": "#fef3c7",
+    "count": 30
+   },
+   {
+    "name": "投资与成长",
+    "color": "#c2410c",
+    "bg": "#ffedd5",
+    "count": 18
+   },
+   {
+    "name": "波动与风险",
+    "color": "#6d28d9",
+    "bg": "#ede9fe",
+    "count": 18
+   },
+   {
+    "name": "流动性与交易",
+    "color": "#0369a1",
+    "bg": "#e0f2fe",
+    "count": 16
+   },
+   {
+    "name": "技术价量",
+    "color": "#4338ca",
+    "bg": "#e0e7ff",
+    "count": 23
+   },
+   {
+    "name": "分析师预期",
+    "color": "#15803d",
+    "bg": "#dcfce7",
+    "count": 10
+   },
+   {
+    "name": "情绪与另类",
+    "color": "#be185d",
+    "bg": "#fce7f3",
+    "count": 10
+   },
+   {
+    "name": "宏观与跨资产",
+    "color": "#475569",
+    "bg": "#e2e8f0",
+    "count": 10
+   },
+   {
+    "name": "高频微观结构",
+    "color": "#64748b",
+    "bg": "#f1f5f9",
+    "count": 10
+   }
+  ],
+  "strategies": [
+   {
+    "name": "因子/截面",
+    "color": "#1d4ed8",
+    "bg": "#dbeafe",
+    "count": 20
+   },
+   {
+    "name": "事件驱动",
+    "color": "#b45309",
+    "bg": "#fef3c7",
+    "count": 12
+   },
+   {
+    "name": "趋势/时序",
+    "color": "#047857",
+    "bg": "#d1fae5",
+    "count": 10
+   },
+   {
+    "name": "套利/中性",
+    "color": "#6d28d9",
+    "bg": "#ede9fe",
+    "count": 10
+   },
+   {
+    "name": "资产配置",
+    "color": "#0369a1",
+    "bg": "#e0f2fe",
+    "count": 12
+   },
+   {
+    "name": "期权/波动率",
+    "color": "#c2410c",
+    "bg": "#ffedd5",
+    "count": 7
+   },
+   {
+    "name": "期货/宏观",
+    "color": "#475569",
+    "bg": "#e2e8f0",
+    "count": 7
+   },
+   {
+    "name": "日内/高频",
+    "color": "#64748b",
+    "bg": "#f1f5f9",
+    "count": 5
+   },
+   {
+    "name": "A股特色",
+    "color": "#be185d",
+    "bg": "#fce7f3",
+    "count": 8
+   },
+   {
+    "name": "另类/行为",
+    "color": "#15803d",
+    "bg": "#dcfce7",
+    "count": 5
+   }
+  ]
+ },
+ "stats": {
+  "factors": 181,
+  "strategies": 96,
+  "factorCats": 11,
+  "strategyCats": 10,
+  "sources": 32,
+  "refs": 51,
+  "factorFields": 22,
+  "strategyFields": 21
+ }
+}

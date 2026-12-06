@@ -1,0 +1,13 @@
+node_modules/
+dist/
+dist-ssr/
+.vite/
+.tmp/
+_preview/
+preview/
+*.local
+*.log
+.DS_Store
+data/panel.bin
+data/*.npz
+coverage/

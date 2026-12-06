@@ -1,0 +1,328 @@
+import type { Factor, Library, Strategy } from '@/content/types';
+import { FACTOR_DEFS, directionOf } from '@/factors/definitions';
+import { analyzeFactor, parseFactor } from '@/engine/analysis';
+import { computeFactorScore, runBacktest } from '@/engine/backtest';
+import { getMarketData } from '@/engine/market';
+import { parseIntent, type Intent } from './nlu';
+
+export interface AgentStep {
+  title: string;
+  tool: string;
+  ms: number;
+  output: string;
+}
+
+export interface FactorHit {
+  id: string;
+  name: string;
+  cat: string;
+  catColor: string;
+  catBg: string;
+  implementation: Factor['implementation'];
+  formula: string;
+  requires: string[];
+  score: number;
+}
+
+export interface MetricChip {
+  label: string;
+  value: string;
+  tone?: 'up' | 'down';
+}
+
+export interface AgentTurn {
+  intent: Intent;
+  steps: AgentStep[];
+  factors: FactorHit[];
+  metrics?: MetricChip[];
+  reply: string;
+  actions: { label: string; to: string }[];
+  artifact?: { factorId?: string; strategyId?: string };
+  error?: string;
+}
+
+const pct = (v: number, d = 2) => (Number.isFinite(v) ? `${(v * 100).toFixed(d)}%` : '—');
+const num = (v: number, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+
+const KEYWORD_BOOST: Record<string, string[]> = {
+  F085: ['低波', '波动率'],
+  F018: ['动量'],
+  F021: ['反转'],
+  F001: ['市值', '微盘', '小盘'],
+  F012: ['52周', '高点'],
+  F122: ['RSI'],
+  F103: ['换手'],
+  F138: ['量价'],
+  F108: ['成交额'],
+};
+
+function relevance(f: Factor, intent: Intent): number {
+  if (intent.factorId && f.id === intent.factorId) return 100;
+  let s = 0;
+  if (intent.category && f.cat === intent.category) s += 8;
+  for (const k of intent.keywords) {
+    const kk = k.toLowerCase();
+    if (f.name.toLowerCase().includes(kk)) s += 7;
+    if (f.cat.toLowerCase().includes(kk)) s += 4;
+    if (f.meaning.toLowerCase().includes(kk)) s += 3;
+    if (f.formula.toLowerCase().includes(kk)) s += 2;
+    if (f.data.toLowerCase().includes(kk)) s += 1;
+    if ((KEYWORD_BOOST[f.id] ?? []).some((b) => kk.includes(b.toLowerCase()))) s += 12;
+  }
+  if (s === 0 && intent.raw) {
+    // 兜底：整句关键词散落匹配
+    const terms = intent.raw.split(/[\s，,。;；]+/).filter((x) => x.length >= 2);
+    for (const t of terms) {
+      if (f.name.includes(t)) s += 3;
+      if (f.meaning.includes(t)) s += 1;
+    }
+  }
+  return s;
+}
+
+function toHit(f: Factor, score: number): FactorHit {
+  return {
+    id: f.id,
+    name: f.name,
+    cat: f.cat,
+    catColor: f.catColor,
+    catBg: f.catBg,
+    implementation: f.implementation,
+    formula: f.formula,
+    requires: f.requires,
+    score,
+  };
+}
+
+function pickFactors(lib: Library, intent: Intent, limit = 3): FactorHit[] {
+  if (intent.factorId) {
+    const f = lib.factorMap.get(intent.factorId);
+    if (f) return [toHit(f, 100)];
+  }
+  const ranked = lib.factors
+    .map((f) => ({ f, s: relevance(f, intent) }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s || a.f.id.localeCompare(b.f.id))
+    .slice(0, limit);
+  return ranked.map((x) => toHit(x.f, x.s));
+}
+
+function bestExecutable(lib: Library, cat?: string): Factor | undefined {
+  const pool = lib.factors.filter((f) => FACTOR_DEFS[f.id] && (!cat || f.cat === cat));
+  return pool.sort((a, b) => a.id.localeCompare(b.id))[0];
+}
+
+const analysisCache = new Map<string, { rankIc: number; icir: number; monotonicity: number; lsTotal: number; periods: number }>();
+const backtestCache = new Map<string, { annual: number; total: number; mdd: number; sharpe: number; excess: number; trades: number }>();
+
+export async function runAgent(query: string, lib: Library): Promise<AgentTurn> {
+  const steps: AgentStep[] = [];
+  const t0 = performance.now();
+
+  const intent = parseIntent(query);
+  steps.push({
+    title: '解析意图',
+    tool: 'intent_parser',
+    ms: performance.now() - t0,
+    output: `动作=${intent.action}｜类别=${intent.category ?? '未限定'}｜Top${intent.topN}｜${intent.rebalanceDays} 日调仓`,
+  });
+
+  const tSearch = performance.now();
+  const hits = pickFactors(lib, intent, 4);
+  steps.push({
+    title: '检索因子库',
+    tool: 'search_library',
+    ms: performance.now() - tSearch,
+    output: hits.length ? hits.map((h) => `${h.id} ${h.name}（相关度 ${h.score}）`).join('；') : '无命中',
+  });
+
+  let target: Factor | undefined = intent.factorId ? lib.factorMap.get(intent.factorId) : undefined;
+  if (!target && hits.length) target = lib.factorMap.get(hits[0].id);
+  if (!target && intent.strategyId) {
+    const s: Strategy | undefined = lib.strategyMap.get(intent.strategyId);
+    const fid = s?.relatedFactors.find((x) => FACTOR_DEFS[x]);
+    if (fid) target = lib.factorMap.get(fid);
+  }
+  if (!target) target = bestExecutable(lib, intent.category);
+
+  const actions: { label: string; to: string }[] = [];
+  const artifact = target ? { factorId: target.id } : undefined;
+
+  if (!target) {
+    return {
+      intent,
+      steps,
+      factors: hits,
+      reply: '没能在库里定位到合适的条目。可以换个说法，或直接给出因子编号（如 F085）。',
+      actions: [],
+      error: 'no_target',
+    };
+  }
+
+  const def = FACTOR_DEFS[target.id];
+  const dir = directionOf(target.direction);
+  const hitList = intent.factorId ? hits : hits.map((h) => (h.id === target!.id ? { ...h, score: Math.max(h.score, 1) } : h));
+
+  // 解释：不依赖能否计算
+  if (intent.action === 'explain') {
+    const reply =
+      `${target.id} ${target.name}：${target.meaning}。公式 ${target.formula}；` +
+      `方向${target.direction}；最少需要 ${target.minHist} 历史；使用限制：${target.limit}`;
+    actions.push({ label: '查看详情', to: `/factors/${target.id}` });
+    return { intent, steps, factors: hitList, reply, actions, artifact };
+  }
+
+  // 知识条目：降级
+  if (!def) {
+    const alt = bestExecutable(lib, target.cat);
+    const reply =
+      `${target.id} ${target.name} 需要「${target.data}」，当前 400 只面板没有这项数据，` +
+      `所以不能给出 IC 或回测。它的公式是：${target.formula}。` +
+      (alt ? `同类里 ${alt.id} ${alt.name} 可以直接计算，要先用它跑一版吗？` : '');
+    actions.push({ label: '查看条目', to: `/factors/${target.id}` });
+    if (alt) actions.push({ label: `改用 ${alt.name} 分析`, to: `/factors/${alt.id}?analyze=1` });
+    return { intent, steps, factors: hitList, reply, actions, artifact };
+  }
+
+  const { panel, series, names } = await (async () => {
+    const t = performance.now();
+    const data = await getMarketData();
+    steps.push({
+      title: '加载数据面板',
+      tool: 'load_panel',
+      ms: performance.now() - t,
+      output: `400 只 × ${data.panel.nDays} 日 · ${(data.panel.flags.length / 1e6).toFixed(2)}M 单元`,
+    });
+    return data;
+  })();
+
+  // 回测
+  if (intent.action === 'backtest') {
+    const key = `${target.id}:${intent.topN}:${intent.rebalanceDays}`;
+    let m = backtestCache.get(key);
+    if (!m) {
+      const t = performance.now();
+      const score = computeFactorScore(series, def.expr, dir);
+      const r = runBacktest({
+        series,
+        dates: panel.dates,
+        codes: panel.codeStrings,
+        names,
+        score,
+        config: {
+          factorId: target.id,
+          strategyName: `${target.name} Top${intent.topN}`,
+          expr: def.expr,
+          direction: dir,
+          topN: intent.topN,
+          rebalanceDays: intent.rebalanceDays,
+          startDate: 20210701,
+          endDate: 20251231,
+          initialCash: 10_000_000,
+          commissionRate: 0.00025,
+          minCommission: 5,
+          stampDutyRate: 0.0005,
+          slippageBps: 5,
+          maxWeight: 1,
+          excludeST: true,
+          minHistoryDays: 60,
+        },
+      });
+      const mm = r.metrics;
+      m = { annual: mm.annualReturn, total: mm.totalReturn, mdd: mm.maxDrawdown, sharpe: mm.sharpe, excess: mm.excessAnnual, trades: mm.tradeCount };
+      backtestCache.set(key, m);
+      steps.push({
+        title: '运行回测',
+        tool: 'run_backtest',
+        ms: performance.now() - t,
+        output: `Top${intent.topN} / ${intent.rebalanceDays} 日 · ${mm.tradeCount} 笔`,
+      });
+    }
+    const reply =
+      `${target.id} ${target.name} · Top${intent.topN} · 每 ${intent.rebalanceDays} 日调仓：\n` +
+      `总收益 ${pct(m.total)}，年化 ${pct(m.annual)}，超额年化 ${pct(m.excess)}，` +
+      `最大回撤 ${pct(m.mdd)}，夏普 ${num(m.sharpe)}，交易 ${m.trades} 笔。` +
+      (intent.note ? `\n注意：${intent.note}。` : '');
+    actions.push({ label: '打开回测页', to: `/backtest?factor=${target.id}&run=1` });
+    actions.push({ label: '查看因子', to: `/factors/${target.id}` });
+    return {
+      intent,
+      steps,
+      factors: hitList,
+      metrics: [
+        { label: '年化', value: pct(m.annual), tone: m.annual >= 0 ? 'up' : 'down' },
+        { label: '总收益', value: pct(m.total), tone: m.total >= 0 ? 'up' : 'down' },
+        { label: '超额年化', value: pct(m.excess), tone: m.excess >= 0 ? 'up' : 'down' },
+        { label: '最大回撤', value: pct(m.mdd) },
+        { label: '夏普', value: num(m.sharpe) },
+        { label: '交易', value: `${m.trades} 笔` },
+      ],
+      reply,
+      actions,
+      artifact,
+    };
+  }
+
+  // 分析（默认）
+  const key = `A:${target.id}`;
+  let a = analysisCache.get(key);
+  if (!a) {
+    const t = performance.now();
+    const r = analyzeFactor(panel, series, {
+      factorId: target.id,
+      direction: dir,
+      ast: parseFactor(def.expr),
+      expr: def.expr,
+      names,
+      horizon: 5,
+    });
+    a = {
+      rankIc: r.metrics.rankIcMean,
+      icir: r.metrics.icir,
+      monotonicity: r.metrics.monotonicity,
+      lsTotal: r.metrics.lsTotal,
+      periods: r.metrics.periods,
+    };
+    analysisCache.set(key, a);
+    steps.push({
+      title: '运行因子分析',
+      tool: 'analyze_factor',
+      ms: performance.now() - t,
+      output: `${a.periods} 期 · RankIC ${num(a.rankIc, 3)} · 单调性 ${num(a.monotonicity, 2)}`,
+    });
+  }
+
+  const verdict =
+    Math.abs(a.rankIc) >= 0.05 ? '预测力较强' : Math.abs(a.rankIc) >= 0.02 ? '有一定预测力' : '预测力偏弱';
+  const windowMatch = /(\d+)\s*日/.exec(intent.raw);
+  const windowNote =
+    windowMatch && windowMatch[1] !== '20' && target.id === 'F085'
+      ? `\n注意：库里的可执行版本是 20 日窗口，你提到的 ${windowMatch[1]} 日需要新增一条表达式；框架改一行即可接入。`
+      : '';
+  const reply =
+    `${target.id} ${target.name} 在 2021-07 以来、5 日调仓、5 分组的检验里：` +
+    `Rank IC 均值 ${num(a.rankIc, 4)}，IC_IR ${num(a.icir)}，单调性 ${num(a.monotonicity, 2)}，` +
+    `多空累计 ${pct(a.lsTotal)}（${a.periods} 期）。方向${dir === 1 ? '正向' : '已按低值优先取负'}，结论是${verdict}。` +
+    (Math.abs(a.rankIc) < 0.02 ? '\n建议换窗口、换调仓周期或叠加中性化后再看，不要直接上组合。' : '\n可以把它做成 Top-N 组合，再跑一次回测验证成本后的表现。') +
+    windowNote;
+
+  actions.push({ label: '打开因子详情', to: `/factors/${target.id}` });
+  actions.push({ label: '转成组合回测', to: `/backtest?factor=${target.id}&run=1` });
+
+  return {
+    intent,
+    steps,
+    factors: hitList,
+    metrics: [
+      { label: 'Rank IC', value: num(a.rankIc, 4), tone: a.rankIc >= 0 ? 'up' : 'down' },
+      { label: 'IC_IR', value: num(a.icir) },
+      { label: '单调性', value: num(a.monotonicity, 2) },
+      { label: '多空累计', value: pct(a.lsTotal), tone: a.lsTotal >= 0 ? 'up' : 'down' },
+      { label: '期数', value: `${a.periods}` },
+      { label: '频率', value: '5 日' },
+    ],
+    reply,
+    actions,
+    artifact,
+  };
+}
