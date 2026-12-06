@@ -1,15 +1,19 @@
 import type { Factor, Library, Strategy } from '@/content/types';
 import { FACTOR_DEFS, directionOf } from '@/factors/definitions';
 import { analyzeFactor, parseFactor } from '@/engine/analysis';
+import { evaluateAst } from '@/engine/expr';
 import { computeFactorScore, runBacktest } from '@/engine/backtest';
 import { getMarketData } from '@/engine/market';
 import { parseIntent, type Intent } from './nlu';
 import {
   chat,
   commentaryMessages,
+  factorGenMessages,
   intentMessages,
+  normalizeFactorSpec,
   normalizeIntent,
   parseJsonLoose,
+  type FactorSpec,
   type LlmConfig,
 } from './llm';
 
@@ -53,6 +57,8 @@ export interface AgentTurn {
   modelError?: string;
   /** 模型基于指标生成的解读（与确定性结论分开显示） */
   commentary?: string;
+  /** 本地库无可用条目时，模型生成并经校验的候选因子 */
+  generated?: FactorSpec & { coverage: number };
 }
 
 const pct = (v: number, d = 2) => (Number.isFinite(v) ? `${(v * 100).toFixed(d)}%` : '—');
@@ -243,13 +249,150 @@ export async function runAgent(
 
   const actions: { label: string; to: string }[] = [];
   const artifact = target ? { factorId: target.id } : undefined;
+  const hitList = intent.factorId
+    ? hits
+    : target
+      ? hits.map((h) => (h.id === target.id ? { ...h, score: Math.max(h.score, 1) } : h))
+      : hits;
 
-  if (!target) {
+  /** 本地库没有可用条目时，请模型设计表达式，校验后在本地执行 */
+  const generateFallback = async (reason: string): Promise<AgentTurn | null> => {
+    if (!llm) return null;
+
+    const { panel, series, names } = await (async () => {
+      const t = performance.now();
+      const data = await getMarketData();
+      steps.push({
+        title: '加载数据面板',
+        tool: 'load_panel',
+        ms: performance.now() - t,
+        output: `400 只 × ${data.panel.nDays} 日 · ${(data.panel.flags.length / 1e6).toFixed(2)}M 单元`,
+      });
+      return data;
+    })();
+
+    const tGen = performance.now();
+    let spec: FactorSpec | null = null;
+    try {
+      const raw = await chat(llm, factorGenMessages(query), {
+        json: true,
+        temperature: 0.4,
+        maxTokens: 420,
+        timeoutMs: 30000,
+      });
+      spec = normalizeFactorSpec(parseJsonLoose(raw));
+      steps.push({
+        title: '模型生成候选因子',
+        tool: 'llm_factor_gen',
+        ms: performance.now() - tGen,
+        output: spec ? `${spec.name}｜${spec.expr}` : '输出格式不合法',
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      modelError = modelError ? `${modelError}；${msg}` : msg;
+      steps.push({
+        title: '模型生成失败',
+        tool: 'llm_factor_gen',
+        ms: performance.now() - tGen,
+        output: msg.slice(0, 160),
+      });
+      return null;
+    }
+    if (!spec) {
+      modelError = modelError ?? '模型给出的因子定义不合法';
+      return null;
+    }
+
+    const tVal = performance.now();
+    let ast: ReturnType<typeof parseFactor> | null = null;
+    let coverage = 0;
+    try {
+      ast = parseFactor(spec.expr);
+      const m = evaluateAst(ast, { series });
+      for (let j = 0; j < m.nD; j++) {
+        let c = 0;
+        for (let i = 0; i < m.nS; i++) {
+          if (Number.isFinite(m.data[i * m.nD + j])) c++;
+        }
+        if (c >= 30) coverage++;
+      }
+      steps.push({
+        title: '校验表达式',
+        tool: 'validate_expr',
+        ms: performance.now() - tVal,
+        output: `${coverage} 个交易日覆盖 ≥30 只股票`,
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      modelError = modelError ? `${modelError}；${msg}` : msg;
+      steps.push({
+        title: '表达式校验失败',
+        tool: 'validate_expr',
+        ms: performance.now() - tVal,
+        output: msg.slice(0, 160),
+      });
+      return null;
+    }
+    if (!ast || coverage < 20) {
+      modelError = modelError ?? '生成因子的有效覆盖不足（<20 个交易日）';
+      return null;
+    }
+
+    const tAna = performance.now();
+    const r = analyzeFactor(panel, series, {
+      factorId: 'MODEL',
+      direction: spec.direction,
+      ast,
+      expr: spec.expr,
+      names,
+      horizon: 5,
+    });
+    steps.push({
+      title: '在本地数据上检验',
+      tool: 'analyze_factor',
+      ms: performance.now() - tAna,
+      output: `${r.metrics.periods} 期 · RankIC ${num(r.metrics.rankIcMean, 3)} · 单调性 ${num(r.metrics.monotonicity, 2)}`,
+    });
+
+    const reply =
+      `${reason}。模型基于可用字段设计了「${spec.name}」：\n${spec.expr}\n` +
+      `在 2021-07 以来、5 日调仓、5 分组下：Rank IC ${num(r.metrics.rankIcMean, 4)}，` +
+      `IC_IR ${num(r.metrics.icir)}，单调性 ${num(r.metrics.monotonicity, 2)}，` +
+      `多空累计 ${pct(r.metrics.lsTotal)}（${r.metrics.periods} 期）。\n` +
+      `该因子未入库，数值仍由本地引擎计算；如果要继续回测，可把表达式加入因子库后再用回测中心。`;
+
     return {
       intent,
       steps,
       factors: hits,
-      reply: '没能在库里定位到合适的条目。可以换个说法，或直接给出因子编号（如 F085）。',
+      metrics: [
+        { label: 'Rank IC', value: num(r.metrics.rankIcMean, 4), tone: r.metrics.rankIcMean >= 0 ? 'up' : 'down' },
+        { label: 'IC_IR', value: num(r.metrics.icir) },
+        { label: '单调性', value: num(r.metrics.monotonicity, 2) },
+        { label: '多空累计', value: pct(r.metrics.lsTotal), tone: r.metrics.lsTotal >= 0 ? 'up' : 'down' },
+        { label: '期数', value: String(r.metrics.periods) },
+        { label: '覆盖', value: `${coverage} 日` },
+      ],
+      reply,
+      actions: [{ label: '浏览因子库', to: '/factors' }],
+      generated: { ...spec, coverage },
+      intentSource,
+      model: llm?.model,
+      modelError,
+      artifact: undefined,
+    };
+  };
+
+  if (!target) {
+    const gen = await generateFallback('本地库里没有匹配的条目');
+    if (gen) return gen;
+    return {
+      intent,
+      steps,
+      factors: hits,
+      reply:
+        '本地库没有匹配的条目，模型也没有给出可用表达式。可以换个说法，或直接给出因子编号（如 F085）。' +
+        (llm ? '' : ' 在「模型」设置里填入 Key 后，可以让模型基于可用字段设计候选因子。'),
       actions: [],
       error: 'no_target',
       intentSource,
@@ -260,7 +403,6 @@ export async function runAgent(
 
   const def = FACTOR_DEFS[target.id];
   const dir = directionOf(target.direction);
-  const hitList = intent.factorId ? hits : hits.map((h) => (h.id === target!.id ? { ...h, score: Math.max(h.score, 1) } : h));
 
   // 解释：不依赖能否计算
   if (intent.action === 'explain') {
@@ -271,13 +413,16 @@ export async function runAgent(
     return { intent, steps, factors: hitList, reply, actions, artifact, intentSource, model: llm?.model, modelError };
   }
 
-  // 知识条目：降级
+  // 知识条目：先请模型生成替代，再降级
   if (!def) {
+    const gen = await generateFallback(`本地条目 ${target.id} ${target.name} 缺少「${target.data}」`);
+    if (gen) return gen;
     const alt = bestExecutable(lib, target.cat);
     const reply =
       `${target.id} ${target.name} 需要「${target.data}」，当前 400 只面板没有这项数据，` +
       `所以不能给出 IC 或回测。它的公式是：${target.formula}。` +
-      (alt ? `同类里 ${alt.id} ${alt.name} 可以直接计算，要先用它跑一版吗？` : '');
+      (alt ? `同类里 ${alt.id} ${alt.name} 可以直接计算，要先用它跑一版吗？` : '') +
+      (llm ? '' : ' 在「模型」设置里填入 Key 后，可以让模型基于可用字段设计替代因子。');
     actions.push({ label: '查看条目', to: `/factors/${target.id}` });
     if (alt) actions.push({ label: `改用 ${alt.name} 分析`, to: `/factors/${alt.id}?analyze=1` });
     return { intent, steps, factors: hitList, reply, actions, artifact, intentSource, model: llm?.model, modelError };

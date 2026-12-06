@@ -114,6 +114,14 @@ export default function Agent() {
     return [...ids].map((id) => lib.factorMap.get(id)).filter((x): x is NonNullable<typeof x> => Boolean(x));
   }, [messages, lib]);
 
+  const latestGenerated = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const g = messages[i].turn?.generated;
+      if (g) return g;
+    }
+    return null;
+  }, [messages]);
+
   const send = async (text: string) => {
     const q = text.trim();
     if (!q || busy || !lib) return;
@@ -399,12 +407,36 @@ export default function Agent() {
         </div>
         <div className="flex-1 overflow-y-auto p-3">
           {!artifactFactor ? (
-            <div className="px-2 py-8 text-center">
-              <div className="text-[11px] font-medium text-muted">还没有产物</div>
-              <p className="mt-1 text-[10px] leading-5 text-muted-2">
-                在对话中检索或分析一个因子，它的公式、口径与操作入口会固定在这里。
-              </p>
-            </div>
+            latestGenerated ? (
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700">
+                    模型生成 · 未入库
+                  </span>
+                </div>
+                <h3 className="mt-1.5 text-[15px] font-bold">{latestGenerated.name}</h3>
+                <pre className="mono mt-2 overflow-x-auto rounded-lg bg-paper px-2.5 py-2 text-[10px] leading-5 text-ink-2">
+                  {latestGenerated.expr}
+                </pre>
+                <p className="mt-2 text-[10.5px] leading-5 text-muted">{latestGenerated.rationale}</p>
+                <div className="mt-2 text-[10px] text-muted-2">
+                  有效覆盖 {latestGenerated.coverage} 个交易日；数值由本地引擎计算，未写入因子库。
+                </div>
+                <Link
+                  to="/factors"
+                  className="mt-3 flex items-center justify-center rounded-lg border border-line bg-white px-2 py-2 text-[10.5px] text-ink-2 transition hover:border-teal-2/50 hover:text-teal"
+                >
+                  浏览可入库的本地因子
+                </Link>
+              </div>
+            ) : (
+              <div className="px-2 py-8 text-center">
+                <div className="text-[11px] font-medium text-muted">还没有产物</div>
+                <p className="mt-1 text-[10px] leading-5 text-muted-2">
+                  在对话中检索或分析一个因子，它的公式、口径与操作入口会固定在这里。
+                </p>
+              </div>
+            )
           ) : (
             <div>
               <div className="flex items-center gap-2">
@@ -723,6 +755,7 @@ function TurnView({ turn, onArtifact }: { turn: AgentTurn; onArtifact: (id: stri
           k="意图"
           v={turn.intentSource === 'llm' ? `模型${turn.model ? ` · ${turn.model}` : ''}` : turn.intentSource === 'fallback' ? '模型失败 · 规则' : '规则'}
         />
+        {turn.generated && <Tag k="来源" v="模型生成因子" />}
       </div>
 
       {turn.steps.length > 0 && (
@@ -741,6 +774,26 @@ function TurnView({ turn, onArtifact }: { turn: AgentTurn; onArtifact: (id: stri
               <div className="mt-0.5 text-[9.5px] leading-4 text-muted-2">{s.output}</div>
             </div>
           ))}
+        </div>
+      )}
+
+      {turn.generated && (
+        <div className="mt-3 rounded-xl border border-dashed border-teal-2/60 bg-teal-3/10 p-3">
+          <div className="flex flex-wrap items-center gap-2 text-[9.5px] font-semibold text-teal">
+            <Sparkles className="h-3 w-3" /> 模型生成因子 · 未入库 · 有效覆盖 {turn.generated.coverage} 个交易日
+          </div>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="text-[12px] font-bold">{turn.generated.name}</span>
+            <span className="text-[9.5px] text-muted-2">
+              方向：{turn.generated.direction === 1 ? '正向（高分预期高收益）' : '反向（已取负）'}
+            </span>
+          </div>
+          <pre className="mono mt-1.5 overflow-x-auto rounded-lg bg-white/70 px-2.5 py-2 text-[10px] leading-5 text-ink-2">
+            {turn.generated.expr}
+          </pre>
+          {turn.generated.rationale && (
+            <p className="mt-1 text-[10px] leading-5 text-muted">{turn.generated.rationale}</p>
+          )}
         </div>
       )}
 

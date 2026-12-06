@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { endpointOf, intentMessages, normalizeIntent, parseJsonLoose } from './llm';
+import { endpointOf, intentMessages, normalizeFactorSpec, normalizeIntent, parseJsonLoose } from './llm';
 
 describe('模型设置与解析', () => {
   it('拼接 chat/completions 地址', () => {
@@ -41,5 +41,39 @@ describe('模型设置与解析', () => {
     expect(msgs[1].content).toContain('回测低波动 Top20');
     expect(msgs[0].content).toContain('波动与风险');
     expect(msgs[0].content).toContain('只输出 JSON');
+  });
+});
+
+describe('模型生成因子校验', () => {
+  it('接受合法定义', () => {
+    expect(
+      normalizeFactorSpec({
+        name: '尾盘换手异动',
+        expr: 'MEAN(TURNOVER, 5) / (MEAN(TURNOVER, 60) + 0.01)',
+        direction: 'positive',
+        rationale: '短期换手抬升',
+      }),
+    ).toEqual({
+      name: '尾盘换手异动',
+      expr: 'MEAN(TURNOVER, 5) / (MEAN(TURNOVER, 60) + 0.01)',
+      direction: 1,
+      rationale: '短期换手抬升',
+    });
+  });
+
+  it('接受 negative 与数字方向', () => {
+    expect(normalizeFactorSpec({ name: 'a', expr: 'RANK(CLOSE)', direction: 'negative' })?.direction).toBe(-1);
+    expect(normalizeFactorSpec({ name: 'a', expr: 'RANK(CLOSE)', direction: -1 })?.direction).toBe(-1);
+  });
+
+  it('拒绝赋值、代码块与超长表达式', () => {
+    expect(normalizeFactorSpec({ name: 'a', expr: 'X = 1', direction: 'positive' })).toBeNull();
+    expect(normalizeFactorSpec({ name: 'a', expr: 'CLOSE; RET', direction: 'positive' })).toBeNull();
+    expect(normalizeFactorSpec({ name: 'a', expr: `CLOSE + ${'1 + '.repeat(80)}1`, direction: 'positive' })).toBeNull();
+  });
+
+  it('拒缺少方向或名称', () => {
+    expect(normalizeFactorSpec({ name: '', expr: 'CLOSE', direction: 'positive' })).toBeNull();
+    expect(normalizeFactorSpec({ name: 'a', expr: 'CLOSE' })).toBeNull();
   });
 });

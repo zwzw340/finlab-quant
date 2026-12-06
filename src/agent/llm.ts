@@ -208,3 +208,54 @@ export function commentaryMessages(payload: {
     { role: 'user', content: JSON.stringify(payload) },
   ];
 }
+
+// ---------------------------------------------------------------------------
+// 本地库没有可用条目时，让模型设计一个可执行的因子表达式
+
+export interface FactorSpec {
+  name: string;
+  expr: string;
+  direction: 1 | -1;
+  rationale: string;
+}
+
+const VARIABLES = 'CLOSE RET TURNOVER AMOUNT MV VOLUME MARKET';
+const FUNCTIONS =
+  'DELAY RETURNS MEAN SUM STDDEV TS_MAX TS_MIN TS_RANK SKEW KURT COUNT EMA CORR COV RANK ZSCORE ABS LOG SIGN SQRT EXP MAX MIN POW';
+
+export function factorGenMessages(query: string): ChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content:
+        '你是量化因子设计器。本地因子库没有可直接计算的条目，请基于给定的日频字段设计一个 A 股选股因子。\n' +
+        `可用变量：${VARIABLES}\n` +
+        `可用函数：${FUNCTIONS}\n` +
+        '限制：只能使用上述变量与函数；只能做日频截面因子；不得使用未来数据；窗口取 5-252；' +
+        '表达式不超过 200 字符；不要写赋值、代码块或注释。\n' +
+        '只输出 JSON：{"name":"因子名","expr":"表达式","direction":"positive|negative","rationale":"一句话说明"}\n' +
+        'direction=positive 表示因子值越高预期未来收益越高。',
+    },
+    { role: 'user', content: `需求：${query}` },
+  ];
+}
+
+/** 校验模型给出的因子定义；不合法返回 null */
+export function normalizeFactorSpec(raw: unknown): FactorSpec | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const name = typeof o.name === 'string' ? o.name.trim().slice(0, 24) : '';
+  const expr = typeof o.expr === 'string' ? o.expr.trim() : '';
+  const rationale = typeof o.rationale === 'string' ? o.rationale.trim().slice(0, 140) : '';
+  let direction: 1 | -1 | null = null;
+  if (o.direction === 'positive' || o.direction === 1) direction = 1;
+  if (o.direction === 'negative' || o.direction === -1) direction = -1;
+
+  if (!name || !expr || !direction) return null;
+  if (expr.length < 5 || expr.length > 240) return null;
+  if (/[;{}]/.test(expr)) return null;
+  const withoutComparisons = expr.replace(/<=|>=|==|!=/g, '');
+  if (withoutComparisons.includes('=')) return null;
+
+  return { name, expr, direction, rationale };
+}

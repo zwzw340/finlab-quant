@@ -13,6 +13,22 @@ const INTENT = {
   rebalanceDays: 5,
 };
 
+const TAIL_INTENT = {
+  action: 'find',
+  category: null,
+  factorId: null,
+  keywords: ['尾盘', '资金'],
+  topN: 20,
+  rebalanceDays: 20,
+};
+
+const SPEC = {
+  name: '尾盘换手异动',
+  expr: 'MEAN(TURNOVER, 5) / (MEAN(TURNOVER, 60) + 0.01)',
+  direction: 'positive',
+  rationale: '用短期换手相对长期换手的抬升，代理尾盘资金异动。',
+};
+
 const COMMENTARY =
   '总波动率因子本期 Rank IC 为 0.0600、单调性 0.80，方向与低波溢价一致；但多空收益未计交易成本与融券费用，仍需组合回测确认。';
 
@@ -41,8 +57,13 @@ createServer((req, res) => {
       /* ignore */
     }
     const system = String(body?.messages?.[0]?.content ?? '');
-    const isIntent = system.includes('意图解析器');
-    const content = isIntent ? JSON.stringify(INTENT) : COMMENTARY;
+    const user = String(body?.messages?.[1]?.content ?? '');
+    let content = COMMENTARY;
+    if (system.includes('意图解析器')) {
+      content = JSON.stringify(user.includes('尾盘') ? TAIL_INTENT : INTENT);
+    } else if (system.includes('因子设计器')) {
+      content = JSON.stringify(SPEC);
+    }
     setTimeout(() => {
       res.writeHead(200).end(
         JSON.stringify({
