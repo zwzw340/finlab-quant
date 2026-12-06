@@ -65,7 +65,7 @@
 | `/runs` | 运行历史：参数快照、净值缩略、指标对比 |
 | `/design` | 设计说明：四层架构、数据与内容管线、技术选型、限制 |
 
-截图见 `docs/shots/`；详细文档：[架构说明](docs/architecture.md)、[演示脚本](docs/demo-script.md)、[课程设计报告](docs/课程设计报告.md)（另有排版版 [DOCX](docs/FinLab_课程设计报告.docx) / [PDF](docs/FinLab_课程设计报告.pdf)）。
+截图见 `docs/shots/`；详细文档：[架构说明](docs/architecture.md)、[演示脚本](docs/demo-script.md)、[验收清单](docs/验收清单.md)、[课程设计报告](docs/课程设计报告.md)（另有排版版 [DOCX](docs/FinLab_课程设计报告.docx) / [PDF](docs/FinLab_课程设计报告.pdf)）。
 
 ## 数据管线
 
