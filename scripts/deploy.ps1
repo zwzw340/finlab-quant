@@ -1,4 +1,4 @@
-# 一键部署到 GitHub Pages
+﻿# 一键部署到 GitHub Pages
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File scripts/deploy.ps1 -Repo <user>/<repo> -Token <PAT>
 # Token 需要 repo + workflow 权限；若仓库不存在，会在当前账号下创建 public 仓库。
