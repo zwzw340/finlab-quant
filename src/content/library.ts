@@ -8,7 +8,13 @@ let libraryPending: Promise<Library> | null = null;
 let metaCache: LibraryMeta | null = null;
 
 async function fetchJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${base}${path}`);
+  const url = `${base}${path}`;
+  let res: Response;
+  try {
+    res = await fetch(url);
+  } catch (e) {
+    throw new Error(`加载 ${url} 失败：${e instanceof Error ? e.message : String(e)}`);
+  }
   if (!res.ok) throw new Error(`加载失败：${path}（HTTP ${res.status}）`);
   return (await res.json()) as T;
 }

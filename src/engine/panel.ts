@@ -119,7 +119,12 @@ export async function getPanel(baseUrl = import.meta.env.BASE_URL): Promise<Pane
 
 export async function loadPanel(baseUrl = import.meta.env.BASE_URL): Promise<Panel> {
   const url = `${baseUrl.replace(/\/$/, '')}/data/panel.bin.gz`;
-  const res = await fetch(url);
+  let res: Response;
+  try {
+    res = await fetch(url);
+  } catch (e) {
+    throw new Error(`面板请求失败：${url}（${e instanceof Error ? e.message : String(e)}）`);
+  }
   if (!res.ok) throw new Error(`面板加载失败：HTTP ${res.status} ${url}`);
   const raw = await gunzip(await res.arrayBuffer());
   return decodePanel(raw);

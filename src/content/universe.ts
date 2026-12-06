@@ -24,19 +24,22 @@ let pending: Promise<Universe> | null = null;
 export function loadUniverse(): Promise<Universe> {
   if (cache) return Promise.resolve(cache);
   if (!pending) {
-    pending = fetch(`${base}/data/universe.json`)
-      .then((r) => {
-        if (!r.ok) throw new Error(`universe 加载失败：HTTP ${r.status}`);
-        return r.json() as Promise<Universe>;
-      })
-      .then((u) => {
-        cache = u;
-        return u;
-      })
-      .catch((e) => {
-        pending = null;
-        throw e;
-      });
+    pending = (async () => {
+      const url = `${base}/data/universe.json`;
+      let res: Response;
+      try {
+        res = await fetch(url);
+      } catch (e) {
+        throw new Error(`加载 ${url} 失败：${e instanceof Error ? e.message : String(e)}`);
+      }
+      if (!res.ok) throw new Error(`universe 加载失败：HTTP ${res.status} ${url}`);
+      const u = (await res.json()) as Universe;
+      cache = u;
+      return u;
+    })().catch((e) => {
+      pending = null;
+      throw e;
+    });
   }
   return pending;
 }

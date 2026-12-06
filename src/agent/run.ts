@@ -256,12 +256,9 @@ export async function runAgent(
       ? hits.map((h) => (h.id === target.id ? { ...h, score: Math.max(h.score, 1) } : h))
       : hits;
 
-  /** 本地库没有可用条目时，请模型设计表达式，校验后在本地执行 */
-  const generateFallback = async (reason: string): Promise<AgentTurn | null> => {
-    if (!llm) return null;
-
-    const { panel, series, names } = await (async () => {
-      const t = performance.now();
+  const loadMarket = async () => {
+    const t = performance.now();
+    try {
       const data = await getMarketData();
       steps.push({
         title: '加载数据面板',
@@ -270,7 +267,46 @@ export async function runAgent(
         output: `400 只 × ${data.panel.nDays} 日 · ${(data.panel.flags.length / 1e6).toFixed(2)}M 单元`,
       });
       return data;
-    })();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      steps.push({
+        title: '加载数据面板失败',
+        tool: 'load_panel',
+        ms: performance.now() - t,
+        output: msg.slice(0, 200),
+      });
+      throw e;
+    }
+  };
+
+  const dataFailTurn = (e: unknown): AgentTurn => {
+    const msg = e instanceof Error ? e.message : String(e);
+    return {
+      intent,
+      steps,
+      factors: hits,
+      reply:
+        `数据加载失败：${msg}\n` +
+        '请确认页面是通过 http 打开的、本地服务仍在运行，然后刷新重试；如果用的是开发服务器，确认它没有退出。',
+      actions: [],
+      intentSource,
+      model: llm?.model,
+      modelError,
+      error: 'data_load_failed',
+    };
+  };
+
+  /** 本地库没有可用条目时，请模型设计表达式，校验后在本地执行 */
+  const generateFallback = async (reason: string): Promise<AgentTurn | null> => {
+    if (!llm) return null;
+
+    let data: Awaited<ReturnType<typeof getMarketData>>;
+    try {
+      data = await loadMarket();
+    } catch (e) {
+      return dataFailTurn(e);
+    }
+    const { panel, series, names } = data;
 
     const tGen = performance.now();
     let spec: FactorSpec | null = null;
@@ -429,17 +465,13 @@ export async function runAgent(
     return { intent, steps, factors: hitList, reply, actions, artifact, intentSource, model: llm?.model, modelError };
   }
 
-  const { panel, series, names } = await (async () => {
-    const t = performance.now();
-    const data = await getMarketData();
-    steps.push({
-      title: '加载数据面板',
-      tool: 'load_panel',
-      ms: performance.now() - t,
-      output: `400 只 × ${data.panel.nDays} 日 · ${(data.panel.flags.length / 1e6).toFixed(2)}M 单元`,
-    });
-    return data;
-  })();
+  let market: Awaited<ReturnType<typeof getMarketData>>;
+  try {
+    market = await loadMarket();
+  } catch (e) {
+    return dataFailTurn(e);
+  }
+  const { panel, series, names } = market;
 
   // 回测
   if (intent.action === 'backtest') {
