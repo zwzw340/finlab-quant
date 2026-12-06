@@ -4,6 +4,14 @@ import { analyzeFactor, parseFactor } from '@/engine/analysis';
 import { computeFactorScore, runBacktest } from '@/engine/backtest';
 import { getMarketData } from '@/engine/market';
 import { parseIntent, type Intent } from './nlu';
+import {
+  chat,
+  commentaryMessages,
+  intentMessages,
+  normalizeIntent,
+  parseJsonLoose,
+  type LlmConfig,
+} from './llm';
 
 export interface AgentStep {
   title: string;
@@ -39,6 +47,12 @@ export interface AgentTurn {
   actions: { label: string; to: string }[];
   artifact?: { factorId?: string; strategyId?: string };
   error?: string;
+  /** 意图来自规则 / 模型 / 模型失败回退 */
+  intentSource?: 'rules' | 'llm' | 'fallback';
+  model?: string;
+  modelError?: string;
+  /** 模型基于指标生成的解读（与确定性结论分开显示） */
+  commentary?: string;
 }
 
 const pct = (v: number, d = 2) => (Number.isFinite(v) ? `${(v * 100).toFixed(d)}%` : '—');
@@ -115,17 +129,99 @@ function bestExecutable(lib: Library, cat?: string): Factor | undefined {
 const analysisCache = new Map<string, { rankIc: number; icir: number; monotonicity: number; lsTotal: number; periods: number }>();
 const backtestCache = new Map<string, { annual: number; total: number; mdd: number; sharpe: number; excess: number; trades: number }>();
 
-export async function runAgent(query: string, lib: Library): Promise<AgentTurn> {
+export async function runAgent(
+  query: string,
+  lib: Library,
+  options: { llm?: LlmConfig } = {},
+): Promise<AgentTurn> {
   const steps: AgentStep[] = [];
   const t0 = performance.now();
 
-  const intent = parseIntent(query);
+  let intent = parseIntent(query);
+  let intentSource: AgentTurn['intentSource'] = 'rules';
+  let modelError: string | undefined;
   steps.push({
     title: '解析意图',
     tool: 'intent_parser',
     ms: performance.now() - t0,
     output: `动作=${intent.action}｜类别=${intent.category ?? '未限定'}｜Top${intent.topN}｜${intent.rebalanceDays} 日调仓`,
   });
+
+  const llm = options.llm?.enabled && options.llm.apiKey.trim() ? options.llm : undefined;
+  if (llm) {
+    const t = performance.now();
+    try {
+      const raw = await chat(llm, intentMessages(query), {
+        json: true,
+        temperature: 0,
+        maxTokens: 320,
+        timeoutMs: 25000,
+      });
+      const parsed = normalizeIntent(parseJsonLoose(raw));
+      const merged: Intent = {
+        ...intent,
+        ...parsed,
+        raw: query,
+        keywords: parsed.keywords ?? intent.keywords,
+        topN: parsed.topN ?? intent.topN,
+        rebalanceDays: parsed.rebalanceDays ?? intent.rebalanceDays,
+      };
+      if (merged.factorId && !lib.factorMap.has(merged.factorId)) delete merged.factorId;
+      intent = merged;
+      intentSource = 'llm';
+      steps.push({
+        title: '模型解析意图',
+        tool: 'llm_intent',
+        ms: performance.now() - t,
+        output: `${llm.model} · 动作=${intent.action}｜类别=${intent.category ?? '未限定'}｜Top${intent.topN}｜${intent.rebalanceDays} 日`,
+      });
+    } catch (e) {
+      intentSource = 'fallback';
+      modelError = e instanceof Error ? e.message : String(e);
+      steps.push({
+        title: '模型解析失败，回退规则',
+        tool: 'llm_intent',
+        ms: performance.now() - t,
+        output: modelError.slice(0, 160),
+      });
+    }
+  }
+
+  const addCommentary = async (payload: {
+    task: string;
+    factorId: string;
+    factorName: string;
+    metrics: { label: string; value: string }[];
+    expr?: string;
+  }): Promise<string | undefined> => {
+    if (!llm || !llm.commentary) return undefined;
+    const t = performance.now();
+    try {
+      const text = await chat(llm, commentaryMessages(payload), {
+        temperature: 0.3,
+        maxTokens: 260,
+        timeoutMs: 25000,
+      });
+      const clean = text.trim().slice(0, 400);
+      steps.push({
+        title: '模型解读结果',
+        tool: 'llm_commentary',
+        ms: performance.now() - t,
+        output: clean.slice(0, 90),
+      });
+      return clean;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      modelError = modelError ? (modelError.includes(msg) ? modelError : `${modelError}；${msg}`) : msg;
+      steps.push({
+        title: '模型解读失败',
+        tool: 'llm_commentary',
+        ms: performance.now() - t,
+        output: msg.slice(0, 160),
+      });
+      return undefined;
+    }
+  };
 
   const tSearch = performance.now();
   const hits = pickFactors(lib, intent, 4);
@@ -156,6 +252,9 @@ export async function runAgent(query: string, lib: Library): Promise<AgentTurn> 
       reply: '没能在库里定位到合适的条目。可以换个说法，或直接给出因子编号（如 F085）。',
       actions: [],
       error: 'no_target',
+      intentSource,
+      model: llm?.model,
+      modelError,
     };
   }
 
@@ -169,7 +268,7 @@ export async function runAgent(query: string, lib: Library): Promise<AgentTurn> 
       `${target.id} ${target.name}：${target.meaning}。公式 ${target.formula}；` +
       `方向${target.direction}；最少需要 ${target.minHist} 历史；使用限制：${target.limit}`;
     actions.push({ label: '查看详情', to: `/factors/${target.id}` });
-    return { intent, steps, factors: hitList, reply, actions, artifact };
+    return { intent, steps, factors: hitList, reply, actions, artifact, intentSource, model: llm?.model, modelError };
   }
 
   // 知识条目：降级
@@ -181,7 +280,7 @@ export async function runAgent(query: string, lib: Library): Promise<AgentTurn> 
       (alt ? `同类里 ${alt.id} ${alt.name} 可以直接计算，要先用它跑一版吗？` : '');
     actions.push({ label: '查看条目', to: `/factors/${target.id}` });
     if (alt) actions.push({ label: `改用 ${alt.name} 分析`, to: `/factors/${alt.id}?analyze=1` });
-    return { intent, steps, factors: hitList, reply, actions, artifact };
+    return { intent, steps, factors: hitList, reply, actions, artifact, intentSource, model: llm?.model, modelError };
   }
 
   const { panel, series, names } = await (async () => {
@@ -245,6 +344,20 @@ export async function runAgent(query: string, lib: Library): Promise<AgentTurn> 
       (intent.note ? `\n注意：${intent.note}。` : '');
     actions.push({ label: '打开回测页', to: `/backtest?factor=${target.id}&run=1` });
     actions.push({ label: '查看因子', to: `/factors/${target.id}` });
+    const commentary = await addCommentary({
+      task: 'backtest',
+      factorId: target.id,
+      factorName: target.name,
+      expr: def.expr,
+      metrics: [
+        { label: '总收益', value: pct(m.total) },
+        { label: '年化', value: pct(m.annual) },
+        { label: '超额年化', value: pct(m.excess) },
+        { label: '最大回撤', value: pct(m.mdd) },
+        { label: '夏普', value: num(m.sharpe) },
+        { label: '交易笔数', value: String(m.trades) },
+      ],
+    });
     return {
       intent,
       steps,
@@ -260,6 +373,10 @@ export async function runAgent(query: string, lib: Library): Promise<AgentTurn> 
       reply,
       actions,
       artifact,
+      intentSource,
+      model: llm?.model,
+      modelError,
+      commentary,
     };
   }
 
@@ -309,6 +426,21 @@ export async function runAgent(query: string, lib: Library): Promise<AgentTurn> 
   actions.push({ label: '打开因子详情', to: `/factors/${target.id}` });
   actions.push({ label: '转成组合回测', to: `/backtest?factor=${target.id}&run=1` });
 
+  const commentary = await addCommentary({
+    task: 'factor_analysis',
+    factorId: target.id,
+    factorName: target.name,
+    expr: def.expr,
+    metrics: [
+      { label: 'Rank IC 均值', value: num(a.rankIc, 4) },
+      { label: 'IC_IR', value: num(a.icir) },
+      { label: '单调性', value: num(a.monotonicity, 2) },
+      { label: '多空累计', value: pct(a.lsTotal) },
+      { label: '期数', value: String(a.periods) },
+      { label: '调仓频率', value: '5 日' },
+    ],
+  });
+
   return {
     intent,
     steps,
@@ -324,5 +456,9 @@ export async function runAgent(query: string, lib: Library): Promise<AgentTurn> 
     reply,
     actions,
     artifact,
+    intentSource,
+    model: llm?.model,
+    modelError,
+    commentary,
   };
 }

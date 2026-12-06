@@ -6,19 +6,32 @@ import {
   Bot,
   CheckCircle2,
   Clock3,
+  Eye,
+  EyeOff,
   FileText,
+  KeyRound,
   Loader2,
   MessageSquarePlus,
   Play,
   Send,
+  Settings,
   Sparkles,
   Wrench,
+  X,
 } from 'lucide-react';
 import { useLibrary } from '@/content/library';
 import { IMPL_LABEL } from '@/content/library';
 import { FACTOR_DEFS } from '@/factors/definitions';
 import { ImplBadge } from '@/components/ui';
 import { runAgent, type AgentTurn } from '@/agent/run';
+import {
+  chat,
+  clearLlmConfig,
+  DEFAULT_LLM,
+  loadLlmConfig,
+  saveLlmConfig,
+  type LlmConfig,
+} from '@/agent/llm';
 import {
   loadSessions,
   newSession,
@@ -52,8 +65,20 @@ export default function Agent() {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [artifact, setArtifact] = useState<string | null>(null);
+  const [llm, setLlm] = useState<LlmConfig>(DEFAULT_LLM);
+  const [draft, setDraft] = useState<LlmConfig>(DEFAULT_LLM);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [testState, setTestState] = useState<{ status: 'idle' | 'testing' | 'ok' | 'error'; msg?: string }>({
+    status: 'idle',
+  });
   const bottomRef = useRef<HTMLDivElement>(null);
   const autoSent = useRef(false);
+
+  useEffect(() => {
+    const cfg = loadLlmConfig();
+    setLlm(cfg);
+    setDraft(cfg);
+  }, []);
 
   useEffect(() => {
     const q = params.get('q');
@@ -98,7 +123,7 @@ export default function Agent() {
     setMessages(withUser);
     setBusy(true);
     try {
-      const turn = await runAgent(q, lib);
+      const turn = await runAgent(q, lib, { llm });
       const agentMsg: ChatMessage = { role: 'agent', turn, at: Date.now() };
       const next = [...withUser, agentMsg];
       setMessages(next);
@@ -156,6 +181,38 @@ export default function Agent() {
     setArtifact(last?.turn?.artifact?.factorId ?? null);
   };
 
+  const saveSettings = () => {
+    if (draft.enabled && !draft.apiKey.trim()) {
+      setTestState({ status: 'error', msg: '启用模型需要填写 API Key' });
+      return;
+    }
+    const next: LlmConfig = { ...draft, enabled: draft.enabled && Boolean(draft.apiKey.trim()) };
+    saveLlmConfig(next);
+    setLlm(next);
+    setSettingsOpen(false);
+  };
+
+  const testConnection = async () => {
+    setTestState({ status: 'testing' });
+    try {
+      await chat(
+        { ...draft, enabled: true },
+        [{ role: 'user', content: '请只回复 OK' }],
+        { maxTokens: 8, timeoutMs: 20000, temperature: 0 },
+      );
+      setTestState({ status: 'ok', msg: '连接成功，模型已返回' });
+    } catch (e) {
+      setTestState({ status: 'error', msg: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const clearSettings = () => {
+    clearLlmConfig();
+    setLlm(DEFAULT_LLM);
+    setDraft(DEFAULT_LLM);
+    setTestState({ status: 'idle' });
+  };
+
   const artifactFactor = artifact && lib ? lib.factorMap.get(artifact) : undefined;
 
   return (
@@ -203,9 +260,27 @@ export default function Agent() {
           </span>
           <div className="leading-tight">
             <div className="text-[12.5px] font-bold">智能体工作台</div>
-            <div className="text-[9.5px] text-muted-2">本地规则编排 · 工具真实执行</div>
+            <div className="text-[9.5px] text-muted-2">
+              {llm.enabled && llm.apiKey
+                ? `模型：${llm.model || '未命名'} · 工具真实执行`
+                : '本地规则编排 · 工具真实执行'}
+            </div>
           </div>
-          <span className="mono ml-auto rounded-full bg-paper px-2 py-0.5 text-[9.5px] text-muted-2">
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(llm);
+              setTestState({ status: 'idle' });
+              setSettingsOpen(true);
+            }}
+            className="ml-auto inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2 py-1 text-[10px] text-muted transition hover:border-teal-2/50 hover:text-teal"
+            title="模型设置"
+            aria-label="模型设置"
+          >
+            <Settings className="h-3 w-3" />
+            {llm.enabled && llm.apiKey ? '模型' : '本地'}
+          </button>
+          <span className="mono rounded-full bg-paper px-2 py-0.5 text-[9.5px] text-muted-2">
             {messages.length} 条消息
           </span>
         </div>
@@ -218,8 +293,8 @@ export default function Agent() {
                 把一句研究需求，拆成可执行步骤
               </h2>
               <p className="mt-2 text-[11.5px] leading-6 text-muted">
-                检索 181 条因子与 96 条策略，调用真实的因子分析、回测引擎。
-                不接外部模型，断网也能演示；每一步的工具、耗时与输出都可见。
+                检索 181 条因子与 96 条策略，调用真实的因子分析、回测引擎。默认用本地规则编排，断网也能演示；
+                也可以在「模型」设置里填入 Key，用模型解析意图与解读结果。每一步的工具、耗时与输出都可见。
               </p>
               <div className="mt-5 grid gap-2">
                 {PROMPTS.map((p) => (
@@ -307,7 +382,10 @@ export default function Agent() {
             </button>
           </div>
           <div className="mt-1.5 flex items-center gap-2 text-[9.5px] text-muted-2">
-            <Clock3 className="h-3 w-3" /> 本地编排 · 不调用外部模型 · 结果可复现
+            <Clock3 className="h-3 w-3" />
+            {llm.enabled && llm.apiKey
+              ? `模型 ${llm.model} · 工具本地执行 · 结果可复现`
+              : '本地编排 · 不调用外部模型 · 结果可复现'}
           </div>
         </div>
       </section>
@@ -416,6 +494,205 @@ export default function Agent() {
           )}
         </div>
       </aside>
+
+      {settingsOpen && (
+        <SettingsModal
+          draft={draft}
+          onChange={setDraft}
+          onClose={() => setSettingsOpen(false)}
+          onSave={saveSettings}
+          onClear={clearSettings}
+          onTest={() => void testConnection()}
+          testState={testState}
+        />
+      )}
+    </div>
+  );
+}
+
+function SettingsModal({
+  draft,
+  onChange,
+  onClose,
+  onSave,
+  onClear,
+  onTest,
+  testState,
+}: {
+  draft: LlmConfig;
+  onChange: (c: LlmConfig) => void;
+  onClose: () => void;
+  onSave: () => void;
+  onClear: () => void;
+  onTest: () => void;
+  testState: { status: 'idle' | 'testing' | 'ok' | 'error'; msg?: string };
+}) {
+  const [showKey, setShowKey] = useState(false);
+  const set = (patch: Partial<LlmConfig>) => onChange({ ...draft, ...patch });
+
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-navy/40 p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="模型设置"
+    >
+      <div
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-white p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2">
+          <span className="grid h-7 w-7 place-items-center rounded-lg bg-teal-3/25 text-teal">
+            <Settings className="h-4 w-4" />
+          </span>
+          <div className="leading-tight">
+            <div className="text-[13px] font-bold">模型设置</div>
+            <div className="text-[9.5px] text-muted-2">OpenAI 兼容接口 · 浏览器直连</div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="ml-auto grid h-7 w-7 place-items-center rounded-lg text-muted hover:bg-paper"
+            aria-label="关闭"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <label className="mt-4 flex items-center justify-between rounded-xl border border-line bg-paper/50 px-3 py-2.5">
+          <span className="flex items-center gap-2 text-[11.5px] font-medium">
+            <KeyRound className="h-3.5 w-3.5 text-teal" /> 启用模型解析与解读
+          </span>
+          <input
+            type="checkbox"
+            checked={draft.enabled}
+            onChange={(e) => set({ enabled: e.target.checked })}
+            className="h-4 w-4 accent-teal"
+          />
+        </label>
+
+        <div className="mt-3 grid gap-3">
+          <label className="block">
+            <span className="text-[10.5px] font-medium text-muted-2">Base URL</span>
+            <input
+              value={draft.baseUrl}
+              onChange={(e) => set({ baseUrl: e.target.value })}
+              placeholder="https://api.deepseek.com/v1"
+              spellCheck={false}
+              className="mono mt-1 h-9 w-full rounded-lg border border-line bg-white px-2.5 text-[11.5px] outline-none focus:border-teal-2"
+            />
+          </label>
+
+          <label className="block">
+            <span className="text-[10.5px] font-medium text-muted-2">模型名称</span>
+            <input
+              value={draft.model}
+              onChange={(e) => set({ model: e.target.value })}
+              placeholder="deepseek-chat"
+              spellCheck={false}
+              className="mono mt-1 h-9 w-full rounded-lg border border-line bg-white px-2.5 text-[11.5px] outline-none focus:border-teal-2"
+            />
+          </label>
+
+          <label className="block">
+            <span className="text-[10.5px] font-medium text-muted-2">API Key</span>
+            <div className="relative mt-1">
+              <input
+                type={showKey ? 'text' : 'password'}
+                value={draft.apiKey}
+                onChange={(e) => set({ apiKey: e.target.value })}
+                placeholder="sk-..."
+                autoComplete="off"
+                spellCheck={false}
+                className="mono h-9 w-full rounded-lg border border-line bg-white px-2.5 pr-9 text-[11.5px] outline-none focus:border-teal-2"
+              />
+              <button
+                type="button"
+                onClick={() => setShowKey((v) => !v)}
+                className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-muted-2 hover:bg-paper"
+                aria-label={showKey ? '隐藏 Key' : '显示 Key'}
+              >
+                {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </label>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="flex items-center gap-2 rounded-lg border border-line px-2.5 py-2 text-[10.5px]">
+              <input
+                type="checkbox"
+                checked={draft.commentary}
+                onChange={(e) => set({ commentary: e.target.checked })}
+                className="h-3.5 w-3.5 accent-teal"
+              />
+              用模型解读结果
+            </label>
+            <label className="flex items-center gap-2 rounded-lg border border-line px-2.5 py-2 text-[10.5px]">
+              <input
+                type="checkbox"
+                checked={draft.persist}
+                onChange={(e) => set({ persist: e.target.checked })}
+                className="h-3.5 w-3.5 accent-teal"
+              />
+              保存到本机（含 Key）
+            </label>
+          </div>
+        </div>
+
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[9.5px] leading-5 text-amber-900">
+          模型解析与解读是可选项：不填 Key 时使用本地规则，功能不受影响。Key 只保存在本机浏览器，
+          请求直连服务商，不经过任何中间服务器；请使用受限 Key。若服务商未开启 CORS，浏览器会拦截请求。
+        </div>
+
+        {testState.status !== 'idle' && (
+          <div
+            className={`mt-2 rounded-lg px-3 py-2 text-[10px] ${
+              testState.status === 'ok'
+                ? 'bg-emerald-50 text-emerald-700'
+                : testState.status === 'error'
+                  ? 'bg-rose-50 text-rose-700'
+                  : 'bg-paper text-muted'
+            }`}
+          >
+            {testState.status === 'testing' ? '正在测试连接…' : testState.msg}
+          </div>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onTest}
+            disabled={testState.status === 'testing' || !draft.apiKey.trim()}
+            className="rounded-lg border border-line bg-white px-3 py-2 text-[11px] text-ink-2 transition hover:border-teal-2/50 hover:text-teal disabled:opacity-50"
+          >
+            测试连接
+          </button>
+          <button
+            type="button"
+            onClick={onClear}
+            className="rounded-lg px-2 py-2 text-[10.5px] text-muted transition hover:text-rose-600"
+          >
+            清除配置
+          </button>
+          <div className="ml-auto flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg px-3 py-2 text-[11px] text-muted transition hover:bg-paper"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={onSave}
+              className="rounded-lg bg-teal px-3 py-2 text-[11px] font-semibold text-white transition hover:bg-teal/90"
+            >
+              保存
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -442,6 +719,10 @@ function TurnView({ turn, onArtifact }: { turn: AgentTurn; onArtifact: (id: stri
         <Tag k="类别" v={turn.intent.category ?? '未限定'} />
         <Tag k="口径" v={`Top${turn.intent.topN} · ${turn.intent.rebalanceDays} 日`} />
         {turn.intent.factorId && <Tag k="因子" v={turn.intent.factorId} />}
+        <Tag
+          k="意图"
+          v={turn.intentSource === 'llm' ? `模型${turn.model ? ` · ${turn.model}` : ''}` : turn.intentSource === 'fallback' ? '模型失败 · 规则' : '规则'}
+        />
       </div>
 
       {turn.steps.length > 0 && (
@@ -503,6 +784,21 @@ function TurnView({ turn, onArtifact }: { turn: AgentTurn; onArtifact: (id: stri
       )}
 
       <div className="mt-3 whitespace-pre-line text-[11.5px] leading-6 text-ink-2">{turn.reply}</div>
+
+      {turn.commentary && (
+        <div className="mt-2.5 rounded-lg border-l-2 border-teal-2 bg-teal-3/10 px-3 py-2">
+          <div className="flex items-center gap-1.5 text-[9.5px] font-semibold text-teal">
+            <Sparkles className="h-3 w-3" /> 模型解读{turn.model ? ` · ${turn.model}` : ''}
+          </div>
+          <div className="mt-1 text-[11px] leading-5 text-ink-2">{turn.commentary}</div>
+        </div>
+      )}
+
+      {turn.modelError && (
+        <div className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[10px] leading-5 text-amber-800">
+          模型调用异常：{turn.modelError}
+        </div>
+      )}
 
       {turn.actions.length > 0 && (
         <div className="mt-2.5 flex flex-wrap gap-1.5">
