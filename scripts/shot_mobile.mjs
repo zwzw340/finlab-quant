@@ -29,7 +29,10 @@ const errors = [];
 try {
   await sleep(2500);
   const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json());
-  const page = list.find((t) => t.type === 'page') ?? list[0];
+  const page =
+    list.find((t) => t.type === 'page' && t.url.includes('127.0.0.1')) ??
+    list.find((t) => t.type === 'page') ??
+    list[0];
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     ws.onopen = resolve;
