@@ -9,7 +9,27 @@
 > 排除 B 股与北交所；样本为 2021-06-30 总市值前 300 + 行业分层随机 100，回测自 2021-07 起。
 > 面板数据为**真实行情**，但样本经过筛选，结论不外推全市场，也不构成投资建议。
 
+## 运行说明
+
+环境：Node.js 20+、pnpm 11+；只有重建数据时需要 Python 3.10+。
+
+```bash
+pnpm install
+pnpm dev        # 本地开发，打开 http://127.0.0.1:5173
+pnpm build      # 类型检查 + 生产构建，输出 dist/
+pnpm test       # 37 个单元测试
+```
+
+数据面板与内容库已经随仓库提交，克隆后无需重建即可运行；如需从原始 CSV 重建：
+
+```bash
+python scripts/prepare_data.py --csv-dir <CSMAR CSV 目录> --out public/data --docs data
+```
+
+线上版本：https://zwzw340.github.io/finlab-quant/ ，推送 `main` 后由 GitHub Actions 自动构建发布。
+
 ## 当前进度
+
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
