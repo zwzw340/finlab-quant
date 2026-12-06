@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { endpointOf, intentMessages, normalizeFactorSpec, normalizeIntent, parseJsonLoose } from './llm';
+import {
+  endpointOf,
+  intentMessages,
+  normalizeFactorSpec,
+  normalizeIntent,
+  parseJsonLoose,
+  sanitizeModelText,
+} from './llm';
 
 describe('模型设置与解析', () => {
   it('拼接 chat/completions 地址', () => {
@@ -75,5 +82,23 @@ describe('模型生成因子校验', () => {
   it('拒缺少方向或名称', () => {
     expect(normalizeFactorSpec({ name: '', expr: 'CLOSE', direction: 'positive' })).toBeNull();
     expect(normalizeFactorSpec({ name: 'a', expr: 'CLOSE' })).toBeNull();
+  });
+});
+
+describe('模型文本清洗', () => {
+  it('去掉本地文件链接并保留文字', () => {
+    expect(sanitizeModelText('[下载报告](sandbox:/mnt/data/report.md)')).toBe('下载报告');
+    expect(sanitizeModelText('结果见 sandbox:/mnt/data/a.csv 文件')).not.toContain('sandbox:');
+  });
+
+  it('去掉 HTML 标签与危险协议', () => {
+    expect(sanitizeModelText('<a href="file:///etc/passwd" download>点我</a>')).toBe('点我');
+    expect(sanitizeModelText('data:text/html;base64,PHNjcmlwdD4=')).toBe('');
+    expect(sanitizeModelText('blob:https://x/123-456')).toBe('');
+  });
+
+  it('控制字符与超长截断', () => {
+    expect(sanitizeModelText('a\u0000b\u0007c')).toBe('abc');
+    expect(sanitizeModelText('x'.repeat(30), 10)).toBe(`${'x'.repeat(10)}…`);
   });
 });

@@ -13,6 +13,7 @@ import {
   normalizeFactorSpec,
   normalizeIntent,
   parseJsonLoose,
+  sanitizeModelText,
   type FactorSpec,
   type LlmConfig,
 } from './llm';
@@ -208,7 +209,7 @@ export async function runAgent(
         maxTokens: 260,
         timeoutMs: 25000,
       });
-      const clean = text.trim().slice(0, 400);
+      const clean = sanitizeModelText(text, 400);
       steps.push({
         title: '模型解读结果',
         tool: 'llm_commentary',

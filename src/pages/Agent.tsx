@@ -80,6 +80,22 @@ export default function Agent() {
     setDraft(cfg);
   }, []);
 
+  // 模型输出可能带“下载文件”链接；统一拦截危险协议与 download 属性
+  useEffect(() => {
+    const guard = (e: MouseEvent) => {
+      const el = e.target as HTMLElement | null;
+      const a = el?.closest?.('a');
+      if (!a) return;
+      const href = a.getAttribute('href') ?? '';
+      if (a.hasAttribute('download') || /^(blob|data|file|sandbox):/i.test(href)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    document.addEventListener('click', guard, true);
+    return () => document.removeEventListener('click', guard, true);
+  }, []);
+
   useEffect(() => {
     const q = params.get('q');
     if (q && lib && !autoSent.current) {

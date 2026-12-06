@@ -126,6 +126,27 @@ export function parseJsonLoose(text: string): unknown {
   }
 }
 
+/**
+ * 清洗模型文本：去掉 HTML 标签、控制字符，以及 sandbox/file/data/blob 链接。
+ * 模型偶尔会返回“下载报告”这类本地文件链接，浏览器可能把它当成下载入口。
+ */
+export function sanitizeModelText(input: string, limit = 4000): string {
+  let text = input
+    .replace(/\u0000/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[\u0001-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+    // 保留链接文字，去掉危险协议
+    .replace(/\[([^\]]*)\]\(\s*(?:sandbox|file|data|blob):[^)]*\)/gi, '$1')
+    .replace(/(?:sandbox|file|data|blob):\/\/[^\s)"'<>]+/gi, '')
+    .replace(/(?:sandbox|file|data|blob):[^\s)"'<>]+/gi, '')
+    // 去掉 HTML 标签，避免任何可交互元素
+    .replace(/<\/?[a-z][^>]*>/gi, '')
+    .replace(/\n{4,}/g, '\n\n\n')
+    .trim();
+  if (text.length > limit) text = `${text.slice(0, limit)}…`;
+  return text;
+}
+
 const ACTIONS = ['find', 'analyze', 'backtest', 'explain', 'compare'] as const;
 const CATEGORIES = [
   '规模与价值',
@@ -244,9 +265,9 @@ export function factorGenMessages(query: string): ChatMessage[] {
 export function normalizeFactorSpec(raw: unknown): FactorSpec | null {
   if (!raw || typeof raw !== 'object') return null;
   const o = raw as Record<string, unknown>;
-  const name = typeof o.name === 'string' ? o.name.trim().slice(0, 24) : '';
+  const name = typeof o.name === 'string' ? sanitizeModelText(o.name, 24) : '';
   const expr = typeof o.expr === 'string' ? o.expr.trim() : '';
-  const rationale = typeof o.rationale === 'string' ? o.rationale.trim().slice(0, 140) : '';
+  const rationale = typeof o.rationale === 'string' ? sanitizeModelText(o.rationale, 140) : '';
   let direction: 1 | -1 | null = null;
   if (o.direction === 'positive' || o.direction === 1) direction = 1;
   if (o.direction === 'negative' || o.direction === -1) direction = -1;
