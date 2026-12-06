@@ -32,7 +32,13 @@ export function getMarketData(): Promise<MarketData> {
       const series = buildSeries(panel, close0);
       cache = { panel, series, names };
       return cache;
-    })();
+    })().catch((e) => {
+      pending = null;
+      throw new Error(
+        `数据面板加载失败（${e instanceof Error ? e.message : String(e)}）。` +
+          '请确认页面通过 http 打开，且 public/data 下的文件可访问。',
+      );
+    });
   }
   return pending;
 }

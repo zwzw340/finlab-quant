@@ -32,6 +32,10 @@ export function loadUniverse(): Promise<Universe> {
       .then((u) => {
         cache = u;
         return u;
+      })
+      .catch((e) => {
+        pending = null;
+        throw e;
       });
   }
   return pending;

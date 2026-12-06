@@ -168,6 +168,7 @@ export default function Agent() {
       setSessions(list);
       saveSessions(list);
     } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
       const agentMsg: ChatMessage = {
         role: 'agent',
         at: Date.now(),
@@ -179,9 +180,11 @@ export default function Agent() {
             rebalanceDays: 20,
             keywords: [],
           },
-          steps: [],
+          steps: [{ title: '执行失败', tool: 'agent', ms: 0, output: msg.slice(0, 160) }],
           factors: [],
-          reply: `执行失败：${e instanceof Error ? e.message : String(e)}`,
+          reply:
+            `执行失败：${msg}\n` +
+            '如果页面是直接用文件打开的，请改用 http 地址访问；数据文件缺失时请刷新页面重试。',
           actions: [],
         },
       };

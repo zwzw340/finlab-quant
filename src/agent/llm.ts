@@ -135,6 +135,9 @@ export function sanitizeModelText(input: string, limit = 4000): string {
     .replace(/\u0000/g, '')
     .replace(/\r\n/g, '\n')
     .replace(/[\u0001-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+    // 去掉 markdown 图片与链接外壳，只保留文字
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     // 保留链接文字，去掉危险协议
     .replace(/\[([^\]]*)\]\(\s*(?:sandbox|file|data|blob):[^)]*\)/gi, '$1')
     .replace(/(?:sandbox|file|data|blob):\/\/[^\s)"'<>]+/gi, '')

@@ -11,6 +11,17 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  server: {
+    watch: {
+      ignored: [
+        '**/.git/**',
+        '**/node_modules/**',
+        '**/.*.tmpdir/**',
+        '**/*.tmp',
+        '**/__pycache__/**',
+      ],
+    },
+  },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 900,

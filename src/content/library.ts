@@ -31,7 +31,10 @@ export function loadLibrary(): Promise<Library> {
       };
       libraryCache = lib;
       return lib;
-    })();
+    })().catch((e) => {
+      libraryPending = null;
+      throw e;
+    });
   }
   return libraryPending;
 }

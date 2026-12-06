@@ -246,7 +246,7 @@ export async function runAgent(
     const fid = s?.relatedFactors.find((x) => FACTOR_DEFS[x]);
     if (fid) target = lib.factorMap.get(fid);
   }
-  if (!target) target = bestExecutable(lib, intent.category);
+  if (!target && intent.category) target = bestExecutable(lib, intent.category);
 
   const actions: { label: string; to: string }[] = [];
   const artifact = target ? { factorId: target.id } : undefined;
