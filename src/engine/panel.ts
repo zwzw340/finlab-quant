@@ -117,11 +117,25 @@ export async function getPanel(baseUrl = import.meta.env.BASE_URL): Promise<Pane
   return cachedPanel;
 }
 
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
 export async function loadPanel(baseUrl = import.meta.env.BASE_URL): Promise<Panel> {
   const dev = import.meta.env.DEV;
-  // 开发服务器用无 .gz 后缀的路径（见 vite.config.ts 的 panelDevPlugin），避免浏览器/下载管理器
-  // 对 .gz 做透明解压或拦截；生产环境仍加载原始的 panel.bin.gz。
-  const url = `${baseUrl.replace(/\/$/, '')}/data/panel.bin${dev ? '' : '.gz'}`;
+  // 开发服务器以 base64 JSON 返回面板（见 vite.config.ts 的 panelDevPlugin），
+  // 避免下载管理器把 .gz 当文件拦截；生产环境仍加载 panel.bin.gz。
+  const url = `${baseUrl.replace(/\/$/, '')}/data/panel${dev ? '' : '.bin.gz'}`;
+  if (dev) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`面板加载失败：HTTP ${res.status} ${url}`);
+    const payload = (await res.json()) as { gzip?: string };
+    if (!payload.gzip) throw new Error(`面板数据不完整：${url}`);
+    return decodePanel(await gunzip(base64ToArrayBuffer(payload.gzip)));
+  }
   let res: Response;
   try {
     res = await fetch(url);
@@ -131,19 +145,15 @@ export async function loadPanel(baseUrl = import.meta.env.BASE_URL): Promise<Pan
   if (!res.ok) throw new Error(`面板加载失败：HTTP ${res.status} ${url}`);
   const buf = await res.arrayBuffer();
   let raw: ArrayBuffer;
-  if (dev) {
-    raw = await gunzip(buf);
+  // 个别静态服务器会给 .gz 加 Content-Encoding 并让浏览器透明解压，需要兼容两种形态。
+  const alreadyDecoded = /gzip/i.test(res.headers.get('content-encoding') ?? '');
+  if (alreadyDecoded) {
+    raw = buf;
   } else {
-    // 个别静态服务器会给 .gz 加 Content-Encoding 并让浏览器透明解压，需要兼容两种形态。
-    const alreadyDecoded = /gzip/i.test(res.headers.get('content-encoding') ?? '');
-    if (alreadyDecoded) {
+    try {
+      raw = await gunzip(buf);
+    } catch {
       raw = buf;
-    } else {
-      try {
-        raw = await gunzip(buf);
-      } catch {
-        raw = buf;
-      }
     }
   }
   return decodePanel(raw);

@@ -14,16 +14,18 @@ function panelDevPlugin(): Plugin {
   return {
     name: 'finlab-panel-dev',
     configureServer(server) {
-      server.middlewares.use('/data/panel.bin', (_req, res) => {
+      server.middlewares.use('/data/panel', (_req, res) => {
         try {
           const buf = readFileSync(resolve(process.cwd(), 'public/data/panel.bin.gz'));
-          res.setHeader('Content-Type', 'application/octet-stream');
-          res.setHeader('Content-Length', String(buf.length));
+          // 以 base64 JSON 返回，彻底避开下载管理器对 .gz/.bin/octet-stream 的拦截
+          const body = JSON.stringify({ gzip: buf.toString('base64') });
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
           res.setHeader('Cache-Control', 'no-store');
-          res.end(buf);
+          res.setHeader('Content-Length', String(Buffer.byteLength(body)));
+          res.end(body);
         } catch {
           res.statusCode = 500;
-          res.end('panel.bin.gz not found');
+          res.end('[]');
         }
       });
     },
