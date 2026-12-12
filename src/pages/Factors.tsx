@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Layers } from 'lucide-react';
-import { factorHaystack, matches, useLibrary } from '@/content/library';
-import { FACTOR_DEFS } from '@/factors/definitions';
+import { Layers, Plus } from 'lucide-react';
+import { factorHaystack, matches, useFullLibrary } from '@/content/library';
+import { CreateFactorModal } from '@/components/EntityModals';
 import type { Factor, Implementation } from '@/content/types';
 import { Chip, EmptyState, ErrorBox, ImplBadge, Loading, PageHeader, SearchBox, Select } from '@/components/ui';
 
 const PAGE = 36;
 
 export default function Factors() {
-  const { lib, error } = useLibrary();
+  const { lib, error } = useFullLibrary();
+  const [showCreate, setShowCreate] = useState(false);
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('全部');
   const [impl, setImpl] = useState<'all' | Implementation>('all');
@@ -26,6 +27,9 @@ export default function Factors() {
       return matches(factorHaystack(f), q.trim());
     });
     list = [...list].sort((a, b) => {
+      const ca = lib.userFactorIds.has(a.id) ? 0 : 1;
+      const cb = lib.userFactorIds.has(b.id) ? 0 : 1;
+      if (ca !== cb) return ca - cb;
       if (sort === 'name') return a.name.localeCompare(b.name, 'zh');
       if (sort === 'cat') return a.cat.localeCompare(b.cat, 'zh') || a.id.localeCompare(b.id);
       return a.id.localeCompare(b.id);
@@ -46,14 +50,19 @@ export default function Factors() {
       <PageHeader
         eyebrow="FACTOR LIBRARY"
         title="因子库"
-        desc="181 条公开因子，覆盖规模价值、动量反转、质量盈利、波动风险等 11 类。每条记录保留公式、数据口径、缺失/异常处理与来源，可追溯到原始文献。"
+        desc={`${lib?.meta.counts.factors ?? 181} 条因子，覆盖规模价值、动量反转、质量盈利、波动风险等类别。每条记录保留公式、数据口径、缺失/异常处理与来源；也可以自己写表达式建因子。`}
         right={
-          <div className="hidden items-center gap-2 sm:flex">
-            <span className="rounded-full bg-teal-3/30 px-3 py-1.5 text-[11px] font-semibold text-teal">
-              {Object.keys(FACTOR_DEFS).length} 已接入分析
-            </span>
-            <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-700">
-              57 可计算
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              data-testid="create-factor"
+              className="inline-flex items-center gap-1.5 rounded-full bg-teal px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-teal/90"
+            >
+              <Plus className="h-3.5 w-3.5" /> 新建因子
+            </button>
+            <span className="hidden rounded-full bg-teal-3/30 px-3 py-1.5 text-[11px] font-semibold text-teal sm:inline">
+              {lib ? Object.keys(lib.defs).length : 57} 已接入分析
             </span>
           </div>
         }
@@ -126,7 +135,7 @@ export default function Factors() {
             <>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {filtered.slice(0, limit).map((f) => (
-                  <FactorCard key={f.id} f={f} />
+                  <FactorCard key={f.id} f={f} canAnalyze={Boolean(lib.defs[f.id])} />
                 ))}
               </div>
               {limit < filtered.length && (
@@ -144,11 +153,19 @@ export default function Factors() {
           )}
         </>
       )}
+
+      {lib && (
+        <CreateFactorModal
+          open={showCreate}
+          cats={lib.meta.categories.factors}
+          onClose={() => setShowCreate(false)}
+        />
+      )}
     </div>
   );
 }
 
-function FactorCard({ f }: { f: Factor }) {
+function FactorCard({ f, canAnalyze }: { f: Factor; canAnalyze: boolean }) {
   return (
     <Link
       to={`/factors/${f.id}`}
@@ -178,7 +195,7 @@ function FactorCard({ f }: { f: Factor }) {
         <span className="inline-flex items-center gap-1">
           <Layers className="h-3 w-3" /> {f.relatedStrategies.length} 个策略
         </span>
-        {FACTOR_DEFS[f.id] ? (
+        {canAnalyze ? (
           <span className="ml-auto inline-flex items-center gap-1 text-teal">
             <span className="h-1.5 w-1.5 rounded-full bg-teal-2" /> 分析已接入
           </span>

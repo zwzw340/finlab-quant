@@ -19,7 +19,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { useLibrary } from '@/content/library';
+import { useFullLibrary } from '@/content/library';
 import { IMPL_LABEL } from '@/content/library';
 import { FACTOR_DEFS } from '@/factors/definitions';
 import { ImplBadge } from '@/components/ui';
@@ -57,7 +57,7 @@ const fmtTime = (t: number) => {
 };
 
 export default function Agent() {
-  const { lib } = useLibrary();
+  const { lib } = useFullLibrary();
   const [params] = useSearchParams();
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -147,7 +147,7 @@ export default function Agent() {
     setMessages(withUser);
     setBusy(true);
     try {
-      const turn = await runAgent(q, lib, { llm });
+      const turn = await runAgent(q, lib, { llm, defs: lib.defs });
       const agentMsg: ChatMessage = { role: 'agent', turn, at: Date.now() };
       const next = [...withUser, agentMsg];
       setMessages(next);

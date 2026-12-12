@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Loader2, Play, RotateCcw } from 'lucide-react';
-import { useLibrary } from '@/content/library';
+import { useFullLibrary } from '@/content/library';
 import { PageHeader } from '@/components/ui';
 import { FACTOR_DEFS, directionOf } from '@/factors/definitions';
 import { STRATEGY_PRESETS } from '@/strategies/presets';
@@ -21,7 +21,7 @@ type Status =
   | { kind: 'done'; result: BacktestResult };
 
 export default function Backtest() {
-  const { lib } = useLibrary();
+  const { lib } = useFullLibrary();
   const [params] = useSearchParams();
   const initialPreset = params.get('strategy') ?? 'S006';
   const [presetId, setPresetId] = useState(initialPreset);
@@ -31,17 +31,19 @@ export default function Backtest() {
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const startedRef = useRef(false);
 
-  const preset = STRATEGY_PRESETS.find((p) => p.id === presetId);
+  const presets = lib?.presets ?? STRATEGY_PRESETS;
+  const defs = lib?.defs ?? FACTOR_DEFS;
+  const preset = presets.find((p) => p.id === presetId);
   const factorId = customFactor || preset?.factorId || 'F085';
   const factor = lib?.factorMap.get(factorId);
-  const def = FACTOR_DEFS[factorId];
+  const def = defs[factorId];
 
   useEffect(() => {
     if (preset) {
       setTopN(preset.topN);
       setRebalance(preset.rebalanceDays);
     }
-  }, [presetId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [presetId, preset?.topN, preset?.rebalanceDays]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async () => {
     if (!factor || !def) return;
@@ -121,7 +123,7 @@ export default function Backtest() {
               }}
               className="mt-1 h-10 w-full rounded-xl border border-line bg-white px-3 text-[12px] outline-none focus:border-teal-2"
             >
-              {STRATEGY_PRESETS.map((p) => (
+              {presets.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.id} · {p.name}
                 </option>
@@ -137,7 +139,7 @@ export default function Backtest() {
               className="mt-1 h-10 w-full rounded-xl border border-line bg-white px-3 text-[12px] outline-none focus:border-teal-2"
             >
               <option value="">跟随模板（{preset?.factorId}）</option>
-              {Object.keys(FACTOR_DEFS).map((fid) => (
+              {Object.keys(defs).map((fid) => (
                 <option key={fid} value={fid}>
                   {fid} · {lib?.factorMap.get(fid)?.name ?? fid}
                 </option>

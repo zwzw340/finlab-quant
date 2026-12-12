@@ -1,5 +1,5 @@
 import type { Factor, Library, Strategy } from '@/content/types';
-import { FACTOR_DEFS, directionOf } from '@/factors/definitions';
+import { FACTOR_DEFS, directionOf, type FactorDef } from '@/factors/definitions';
 import { analyzeFactor, parseFactor } from '@/engine/analysis';
 import { evaluateAst } from '@/engine/expr';
 import { computeFactorScore, runBacktest } from '@/engine/backtest';
@@ -128,8 +128,8 @@ function pickFactors(lib: Library, intent: Intent, limit = 3): FactorHit[] {
   return ranked.map((x) => toHit(x.f, x.s));
 }
 
-function bestExecutable(lib: Library, cat?: string): Factor | undefined {
-  const pool = lib.factors.filter((f) => FACTOR_DEFS[f.id] && (!cat || f.cat === cat));
+function bestExecutable(lib: Library, defs: Record<string, FactorDef>, cat?: string): Factor | undefined {
+  const pool = lib.factors.filter((f) => defs[f.id] && (!cat || f.cat === cat));
   return pool.sort((a, b) => a.id.localeCompare(b.id))[0];
 }
 
@@ -139,8 +139,9 @@ const backtestCache = new Map<string, { annual: number; total: number; mdd: numb
 export async function runAgent(
   query: string,
   lib: Library,
-  options: { llm?: LlmConfig } = {},
+  options: { llm?: LlmConfig; defs?: Record<string, FactorDef> } = {},
 ): Promise<AgentTurn> {
+  const defs = options.defs ?? FACTOR_DEFS;
   const steps: AgentStep[] = [];
   const t0 = performance.now();
 
@@ -243,10 +244,10 @@ export async function runAgent(
   if (!target && hits.length) target = lib.factorMap.get(hits[0].id);
   if (!target && intent.strategyId) {
     const s: Strategy | undefined = lib.strategyMap.get(intent.strategyId);
-    const fid = s?.relatedFactors.find((x) => FACTOR_DEFS[x]);
+    const fid = s?.relatedFactors.find((x) => defs[x]);
     if (fid) target = lib.factorMap.get(fid);
   }
-  if (!target && intent.category) target = bestExecutable(lib, intent.category);
+  if (!target && intent.category) target = bestExecutable(lib, defs, intent.category);
 
   const actions: { label: string; to: string }[] = [];
   const artifact = target ? { factorId: target.id } : undefined;
@@ -438,7 +439,7 @@ export async function runAgent(
     };
   }
 
-  const def = FACTOR_DEFS[target.id];
+  const def = defs[target.id];
   const dir = directionOf(target.direction);
 
   // 解释：不依赖能否计算
@@ -454,7 +455,7 @@ export async function runAgent(
   if (!def) {
     const gen = await generateFallback(`本地条目 ${target.id} ${target.name} 缺少「${target.data}」`);
     if (gen) return gen;
-    const alt = bestExecutable(lib, target.cat);
+    const alt = bestExecutable(lib, defs, target.cat);
     const reply =
       `${target.id} ${target.name} 需要「${target.data}」，当前 400 只面板没有这项数据，` +
       `所以不能给出 IC 或回测。它的公式是：${target.formula}。` +

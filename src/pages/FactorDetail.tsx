@@ -1,16 +1,18 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Check, Copy, Database, FlaskConical, Layers, Lock, Play } from 'lucide-react';
-import { IMPL_HINT, IMPL_LABEL, useLibrary } from '@/content/library';
-import { directionOf, FACTOR_DEFS } from '@/factors/definitions';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Check, Copy, Database, FlaskConical, Layers, Lock, Play, Trash2 } from 'lucide-react';
+import { IMPL_HINT, IMPL_LABEL, useFullLibrary } from '@/content/library';
+import { removeUserFactor } from '@/content/userContent';
+import { directionOf } from '@/factors/definitions';
 import { EmptyState, ErrorBox, Field, ImplBadge, LevelBadge, Loading } from '@/components/ui';
 
 const AnalysisPanel = lazy(() => import('@/features/analysis/FactorAnalysisPanel'));
 
 export default function FactorDetail() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const [params] = useSearchParams();
-  const { lib, error } = useLibrary();
+  const { lib, error } = useFullLibrary();
   const [copied, setCopied] = useState(false);
   const [showAnalysis, setShowAnalysis] = useState(params.get('analyze') === '1');
   const analysisRef = useRef<HTMLDivElement>(null);
@@ -28,8 +30,16 @@ export default function FactorDetail() {
   const f = id ? lib.factorMap.get(id) : undefined;
   if (!f) return <EmptyState title="未找到该因子" desc="可能编号有误，请返回因子库。" />;
 
-  const def = FACTOR_DEFS[f.id];
+  const def = lib.defs[f.id];
   const dir = directionOf(f.direction);
+  const isCustom = lib.userFactorIds.has(f.id);
+
+  const remove = () => {
+    if (!isCustom) return;
+    if (!window.confirm(`删除自定义因子 ${f.id} ${f.name}？依赖它的自定义策略会一并删除。`)) return;
+    removeUserFactor(f.id);
+    navigate('/factors');
+  };
 
   const related = f.relatedStrategies
     .map((sid) => lib.strategyMap.get(sid))
@@ -59,6 +69,9 @@ export default function FactorDetail() {
               {f.cat}
             </span>
             <ImplBadge impl={f.implementation} />
+            {isCustom && (
+              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">自定义</span>
+            )}
           </div>
           <h1 className="mt-1.5 text-[26px] font-extrabold tracking-tight">{f.name}</h1>
           <p className="mt-1 text-[12.5px] text-muted">{f.meaning}</p>
@@ -67,6 +80,15 @@ export default function FactorDetail() {
           <span className="rounded-full border border-line bg-white px-3 py-1.5 text-[11px] text-muted">
             方向：{f.direction}
           </span>
+          {isCustom && (
+            <button
+              type="button"
+              onClick={remove}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-[11.5px] text-rose-600 transition hover:bg-rose-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> 删除
+            </button>
+          )}
           <button
             type="button"
             onClick={copy}

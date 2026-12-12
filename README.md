@@ -95,6 +95,13 @@ python scripts/prepare_data.py --csv-dir <CSMAR CSV 目录> --out public/data --
 
 截图见 `docs/shots/`；详细文档：[架构说明](docs/architecture.md)、[演示脚本](docs/demo-script.md)、[验收清单](docs/验收清单.md)、[课程设计报告](docs/课程设计报告.md)（另有排版版 [DOCX](docs/FinLab_课程设计报告.docx) / [PDF](docs/FinLab_课程设计报告.pdf)）。
 
+## 自建因子与策略
+
+- 因子库右上角「新建因子」：填写名称、类别、方向、说明与 DSL 表达式，保存前会在本地面板上校验语法与覆盖（≥20 个交易日、每日 ≥30 只）；通过后生成 `UFxxx` 因子，可立即分析、回测，也会被智能体检索到。
+- 策略库右上角「新建策略」：选择任意可计算因子（含自建因子），设置 Top-N 与调仓周期，生成 `USxxx` 策略，可在回测中心直接运行。
+- 自建内容保存在当前浏览器 `localStorage`；删除自定义因子时，依赖它的自定义策略会一并删除。
+- 自建条目在详情页有「自定义」标记，不会写入内置内容库。
+
 ## 数据管线
 
 ```bash

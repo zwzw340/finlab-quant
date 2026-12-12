@@ -1,7 +1,7 @@
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Play, Sigma, TriangleAlert } from 'lucide-react';
-import { IMPL_HINT, useLibrary } from '@/content/library';
-import { presetFor } from '@/strategies/presets';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Play, Sigma, Trash2, TriangleAlert } from 'lucide-react';
+import { IMPL_HINT, useFullLibrary } from '@/content/library';
+import { removeUserStrategy } from '@/content/userContent';
 import { EmptyState, ErrorBox, Field, ImplBadge, LevelBadge, Loading } from '@/components/ui';
 
 const TEMPLATE_LABEL: Record<string, string> = {
@@ -15,12 +15,21 @@ const TEMPLATE_LABEL: Record<string, string> = {
 
 export default function StrategyDetail() {
   const { id } = useParams();
-  const { lib, error } = useLibrary();
+  const navigate = useNavigate();
+  const { lib, error } = useFullLibrary();
 
   if (error) return <ErrorBox message={error} />;
   if (!lib) return <Loading label="加载策略" />;
   const s = id ? lib.strategyMap.get(id) : undefined;
   if (!s) return <EmptyState title="未找到该策略" desc="可能编号有误，请返回策略库。" />;
+
+  const preset = lib.presets.find((p) => p.id === s.id);
+  const isCustom = lib.userStrategyIds.has(s.id);
+  const remove = () => {
+    if (!window.confirm(`删除自定义策略 ${s.id} ${s.name}？`)) return;
+    removeUserStrategy(s.id);
+    navigate('/strategies');
+  };
 
   const factors = s.relatedFactors
     .map((fid) => lib.factorMap.get(fid))
@@ -41,6 +50,9 @@ export default function StrategyDetail() {
             </span>
             <LevelBadge level={s.level} />
             <ImplBadge impl={s.implementation} />
+            {isCustom && (
+              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">自定义</span>
+            )}
           </div>
           <h1 className="mt-1.5 text-[26px] font-extrabold tracking-tight">{s.name}</h1>
           <p className="mt-1 max-w-3xl text-[12.5px] leading-6 text-muted">{s.logic}</p>
@@ -49,6 +61,15 @@ export default function StrategyDetail() {
           <span className="rounded-full border border-line bg-white px-3 py-1.5 text-muted">{s.freq}</span>
           <span className="rounded-full border border-line bg-white px-3 py-1.5 text-muted">方向：{s.direction}</span>
           <span className="rounded-full border border-line bg-white px-3 py-1.5 text-muted">换手：{s.turnover}</span>
+          {isCustom && (
+            <button
+              type="button"
+              onClick={remove}
+              className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-white px-3 py-1.5 text-rose-600 transition hover:bg-rose-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> 删除
+            </button>
+          )}
         </div>
       </div>
 
@@ -123,7 +144,7 @@ export default function StrategyDetail() {
 
             {s.implementation === 'executable' ? (
               <div className="mt-4 space-y-2">
-                {presetFor(s.id) ? (
+                {preset ? (
                   <>
                     <Link
                       to={`/backtest?strategy=${s.id}&run=1`}
@@ -132,7 +153,7 @@ export default function StrategyDetail() {
                       <Play className="h-3.5 w-3.5" /> 运行回测
                     </Link>
                     <p className="text-center text-[10.5px] text-muted-2">
-                      Top {presetFor(s.id)!.topN} · 每 {presetFor(s.id)!.rebalanceDays} 日调仓 · 1000 万
+                      Top {preset.topN} · 每 {preset.rebalanceDays} 日调仓 · 1000 万
                     </p>
                   </>
                 ) : (

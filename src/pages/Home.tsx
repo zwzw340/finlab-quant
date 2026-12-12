@@ -9,7 +9,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useMeta } from '@/content/library';
+import { useFullLibrary } from '@/content/library';
 
 const CHAINS = [
   {
@@ -36,7 +36,8 @@ const CHAINS = [
 ];
 
 export default function Home() {
-  const { meta } = useMeta();
+  const { lib } = useFullLibrary();
+  const meta = lib?.meta;
   const f = meta?.counts.factors ?? 181;
   const s = meta?.counts.strategies ?? 96;
   const exF = meta?.implementation.factors.executable ?? 57;

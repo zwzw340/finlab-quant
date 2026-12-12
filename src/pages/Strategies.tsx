@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Sigma } from 'lucide-react';
-import { matches, strategyHaystack, useLibrary } from '@/content/library';
+import { ArrowUpRight, Plus, Sigma } from 'lucide-react';
+import { matches, strategyHaystack, useFullLibrary } from '@/content/library';
+import { CreateStrategyModal } from '@/components/EntityModals';
 import type { Implementation, Strategy } from '@/content/types';
 import { Chip, EmptyState, ErrorBox, ImplBadge, LevelBadge, Loading, PageHeader, SearchBox, Select } from '@/components/ui';
 
@@ -9,7 +10,8 @@ const PAGE = 36;
 const LEVELS = ['全部', '低', '中', '高'] as const;
 
 export default function Strategies() {
-  const { lib, error } = useLibrary();
+  const { lib, error } = useFullLibrary();
+  const [showCreate, setShowCreate] = useState(false);
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('全部');
   const [level, setLevel] = useState<(typeof LEVELS)[number]>('全部');
@@ -28,6 +30,9 @@ export default function Strategies() {
       return matches(strategyHaystack(s), q.trim());
     });
     return [...list].sort((a, b) => {
+      const ca = lib.userStrategyIds.has(a.id) ? 0 : 1;
+      const cb = lib.userStrategyIds.has(b.id) ? 0 : 1;
+      if (ca !== cb) return ca - cb;
       if (sort === 'name') return a.name.localeCompare(b.name, 'zh');
       if (sort === 'level') return a.level.localeCompare(b.level) || a.id.localeCompare(b.id);
       return a.id.localeCompare(b.id);
@@ -39,14 +44,19 @@ export default function Strategies() {
       <PageHeader
         eyebrow="STRATEGY LIBRARY"
         title="策略库"
-        desc="96 条公开策略，覆盖因子截面、事件驱动、趋势时序、套利中性、资产配置与 A 股特色。每条包含规则、参数、成交时点、费用、基准、风险与公开实现。"
+        desc={`${lib?.meta.counts.strategies ?? 96} 条策略，覆盖因子截面、事件驱动、趋势时序、套利中性、资产配置与 A 股特色。也可以基于任意可计算因子自建策略。`}
         right={
-          <div className="hidden items-center gap-2 sm:flex">
-            <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-700">
-              13 可回测
-            </span>
-            <span className="rounded-full bg-white px-3 py-1.5 text-[11px] text-muted ring-1 ring-line">
-              96 总条目
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              data-testid="create-strategy"
+              className="inline-flex items-center gap-1.5 rounded-full bg-teal px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-teal/90"
+            >
+              <Plus className="h-3.5 w-3.5" /> 新建策略
+            </button>
+            <span className="hidden rounded-full bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-700 sm:inline">
+              {lib ? lib.strategies.filter((s) => s.implementation === 'executable').length : 13} 可回测
             </span>
           </div>
         }
@@ -130,6 +140,15 @@ export default function Strategies() {
             </>
           )}
         </>
+      )}
+
+      {lib && (
+        <CreateStrategyModal
+          open={showCreate}
+          cats={lib.meta.categories.strategies}
+          factors={Object.entries(lib.defs).map(([id]) => ({ id, name: lib.factorMap.get(id)?.name ?? id }))}
+          onClose={() => setShowCreate(false)}
+        />
       )}
     </div>
   );
