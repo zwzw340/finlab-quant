@@ -3,6 +3,7 @@ import {
   BarChart3,
   Database,
   FileText,
+  Github,
   Layers,
   PlayCircle,
   Sigma,
@@ -89,6 +90,15 @@ export default function Home() {
             >
               <FileText className="h-3.5 w-3.5" /> 系统设计
             </Link>
+            <a
+              href="https://github.com/zwzw340/finlab-quant"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.03] px-4 py-2.5 text-[12.5px] text-slate-300 transition hover:border-white/30 hover:bg-white/10 hover:text-white"
+              title="GitHub 仓库"
+            >
+              <Github className="h-3.5 w-3.5" /> GitHub 仓库
+            </a>
           </div>
 
           <div className="mt-8 grid max-w-2xl grid-cols-2 gap-3 sm:grid-cols-4">
