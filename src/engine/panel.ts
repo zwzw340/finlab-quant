@@ -118,7 +118,10 @@ export async function getPanel(baseUrl = import.meta.env.BASE_URL): Promise<Pane
 }
 
 export async function loadPanel(baseUrl = import.meta.env.BASE_URL): Promise<Panel> {
-  const url = `${baseUrl.replace(/\/$/, '')}/data/panel.bin.gz`;
+  const dev = import.meta.env.DEV;
+  // 开发服务器用无 .gz 后缀的路径（见 vite.config.ts 的 panelDevPlugin），避免浏览器/下载管理器
+  // 对 .gz 做透明解压或拦截；生产环境仍加载原始的 panel.bin.gz。
+  const url = `${baseUrl.replace(/\/$/, '')}/data/panel.bin${dev ? '' : '.gz'}`;
   let res: Response;
   try {
     res = await fetch(url);
@@ -127,18 +130,20 @@ export async function loadPanel(baseUrl = import.meta.env.BASE_URL): Promise<Pan
   }
   if (!res.ok) throw new Error(`面板加载失败：HTTP ${res.status} ${url}`);
   const buf = await res.arrayBuffer();
-  // Vite 开发服务器会给 .gz 响应加 Content-Encoding: gzip，浏览器已经透明解压；
-  // 生产静态服务器则返回原始 gzip 字节。两种都要兼容。
-  const alreadyDecoded = /gzip/i.test(res.headers.get('content-encoding') ?? '');
   let raw: ArrayBuffer;
-  if (alreadyDecoded) {
-    raw = buf;
+  if (dev) {
+    raw = await gunzip(buf);
   } else {
-    try {
-      raw = await gunzip(buf);
-    } catch {
-      // 少数静态服务器透明解压但不返回 header，退回原始字节
+    // 个别静态服务器会给 .gz 加 Content-Encoding 并让浏览器透明解压，需要兼容两种形态。
+    const alreadyDecoded = /gzip/i.test(res.headers.get('content-encoding') ?? '');
+    if (alreadyDecoded) {
       raw = buf;
+    } else {
+      try {
+        raw = await gunzip(buf);
+      } catch {
+        raw = buf;
+      }
     }
   }
   return decodePanel(raw);
